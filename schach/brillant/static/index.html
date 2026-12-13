@@ -46,6 +46,7 @@
   .feld.letzter::before, .feld.ausgewaehlt::before { content: ""; position: absolute; inset: 0; }
   .feld.letzter::before { background: var(--letzter); }
   .feld.ausgewaehlt::before { background: var(--auswahl); }
+  .feld.unsicher::after { content: ""; position: absolute; inset: 3px; border: 3px dashed #ffd400; border-radius: 5px; z-index: 4; pointer-events: none; }
   .feld.schach { background: radial-gradient(circle, #ff3b30 0%, rgba(255, 59, 48, .6) 40%, transparent 75%), var(--hell); }
   .feld.dunkel.schach { background: radial-gradient(circle, #ff3b30 0%, rgba(255, 59, 48, .6) 40%, transparent 75%), var(--dunkel); }
   .feld img { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
@@ -116,7 +117,7 @@
   .hinweis { margin: 6px 0 10px; }
   .variante { font-family: var(--figurine); background: var(--panel-2); border-radius: 8px; padding: 8px 10px; line-height: 1.9; }
   .variante .nr { color: var(--muted); margin-right: 3px; }
-  .variante .vz { padding: 2px 4px; border-radius: 4px; cursor: pointer; }
+  .variante .vz { padding: 2px 4px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
   .fz { font-family: var(--figurine); }
   .variante .vz:hover, .variante .vz.jetzt { background: var(--line); }
   .variante .vz.erster { color: var(--brillant); font-weight: 700; }
@@ -143,6 +144,16 @@
   .meldung { color: var(--fehler); font-size: 14px; min-height: 1em; }
   #scan-status { font-size: 13px; color: var(--muted); }
   .erklaerung p { margin: 6px 0; }
+  #ablage { border: 2px dashed #5a5f66; border-radius: 10px; padding: 14px; text-align: center; cursor: pointer; margin-top: 8px; transition: background .15s, border-color .15s; }
+  #ablage:hover, #ablage:focus, #ablage.drueber { border-color: var(--brillant); background: rgba(31, 183, 176, .08); outline: none; }
+  #ablage u { color: var(--brillant); }
+  .screenshot-ergebnis { display: flex; gap: 12px; align-items: flex-start; margin-top: 12px; }
+  .screenshot-ergebnis canvas { width: 132px; height: 132px; border-radius: 6px; flex: none; background: var(--panel-2); }
+  .screenshot-ergebnis ul { margin: 4px 0; padding-left: 18px; }
+  .ok { color: var(--bester); font-weight: 600; }
+  .warnung { color: var(--spekulativ); font-weight: 600; }
+  #stil-liste .stil { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  #stil-liste button { padding: 1px 8px; font-size: 12px; }
   .erklaerung ol { margin: 6px 0; padding-left: 20px; }
 </style>
 </head>
@@ -198,6 +209,24 @@
   </section>
 
   <section class="panel">
+    <div class="karte" id="screenshot">
+      <div class="titel">📷 Stellung aus Screenshot</div>
+      <div id="ablage" tabindex="0" role="button">
+        <b>Screenshot einfügen (Strg+V)</b>, hierher ziehen oder <u>Bild auswählen</u>
+        <div class="klein">Windows: <b>Win+Umschalt+S</b> schneidet einen Bildschirmbereich aus, dann hier Strg+V drücken.</div>
+      </div>
+      <input type="file" id="bild-datei" accept="image/*" hidden>
+      <div class="screenshot-ergebnis" id="screenshot-ergebnis" hidden>
+        <canvas id="screenshot-vorschau" width="264" height="264" title="So wurde das Brett im Bild gefunden"></canvas>
+        <div id="screenshot-text"></div>
+      </div>
+      <details style="margin-top:10px">
+        <summary class="klein">Figurenstile (Lichess, Chess.com, …)</summary>
+        <p class="klein">Eingebaut ist der Lichess-Standardstil. Für jede andere Seite oder jeden anderen Figurenstil einmal einen Screenshot der <b>Grundstellung</b> einfügen. Das Programm lernt den Stil dann automatisch.</p>
+        <div id="stil-liste"></div>
+      </details>
+    </div>
+
     <div class="karte einstellungen">
       <label>Bedenkzeit
         <select id="zeit">
@@ -289,9 +318,9 @@ const mitZuegen = (text) => esc(text).replace(/\[\[(.+?)\]\]/g, (_, san) => `<b 
 const ohneMarken = (text) => String(text).replace(/\[\[(.+?)\]\]/g, "$1");
 const chance = (cp) => 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * Math.max(-2000, Math.min(2000, cp)))) - 1);
 
-async function api(pfad, daten, signal) {
+async function api(pfad, daten, signal, methode) {
   const antwort = await fetch(pfad, {
-    method: daten ? "POST" : "GET",
+    method: methode || (daten ? "POST" : "GET"),
     headers: daten ? { "Content-Type": "application/json" } : {},
     body: daten ? JSON.stringify(daten) : undefined,
     signal,
@@ -369,6 +398,7 @@ function zeichneBrett() {
       div.dataset.feld = name;
       if (letzter && (letzter.slice(0, 2) === name || letzter.slice(2, 4) === name)) div.classList.add("letzter");
       if (zustand.auswahl === name) div.classList.add("ausgewaehlt");
+      if (zustand.editor && zustand.editor.unsicher.has(name)) div.classList.add("unsicher");
       const figur = felder[name];
       if (figur) {
         const img = document.createElement("img");
@@ -599,9 +629,8 @@ $("#brett").addEventListener("pointercancel", () => { if (ziehen) { ziehen.bild.
 
 /* ---------- Editor ---------- */
 const PALETTE = ["wK", "wQ", "wR", "wB", "wN", "wP", "x", "bK", "bQ", "bR", "bB", "bN", "bP", ""];
-function oeffneEditor() {
-  const fen = aktuelleFen();
-  zustand.editor = { felder: fenZuFeldern(fen), figur: "wP" };
+function oeffneEditor(fen = aktuelleFen(), unsicher = []) {
+  zustand.editor = { felder: fenZuFeldern(fen), figur: "wP", unsicher: new Set(unsicher) };
   zustand.vorschau = null;
   clearTimeout(analyseTimer);
   if (analyseAbbruch) analyseAbbruch.abort();
@@ -634,6 +663,7 @@ $("#palette").addEventListener("click", (e) => {
 });
 function editorKlick(name, loeschen) {
   const felder = zustand.editor.felder, figur = zustand.editor.figur;
+  zustand.editor.unsicher.delete(name);
   if (loeschen || figur === "x" || felder[name] === figur) delete felder[name];
   else {
     if (figur[1] === "K") for (const [f, p] of Object.entries(felder)) if (p === figur) delete felder[f];
@@ -641,10 +671,12 @@ function editorKlick(name, loeschen) {
   }
   zeichneBrett();
 }
-$("#ed-leer").onclick = () => { zustand.editor.felder = {}; zeichneBrett(); };
+$("#ed-leer").onclick = () => { zustand.editor.felder = {}; zustand.editor.unsicher.clear(); zeichneBrett(); };
 $("#ed-grund").onclick = () => { zustand.editor.felder = fenZuFeldern(START); for (const r of "KQkq") $("#ed-" + r).checked = true; document.querySelector("input[name=ed-zug][value=w]").checked = true; zeichneBrett(); };
 $("#ed-fertig").onclick = async () => {
-  const amZug = document.querySelector("input[name=ed-zug]:checked").value;
+  const gewaehlt = document.querySelector("input[name=ed-zug]:checked");
+  if (!gewaehlt) { $("#ed-meldung").textContent = "Bitte auswählen, wer am Zug ist."; return; }
+  const amZug = gewaehlt.value;
   const rochade = [..."KQkq"].filter((r) => $("#ed-" + r).checked).join("");
   try {
     const s = await api("/api/stellung", { fen: felderZuFen(zustand.editor.felder, amZug, rochade) });
@@ -905,6 +937,127 @@ function zeigeFehler(text) {
   zeigeFehler.timer = setTimeout(() => (banner.hidden = true), 6000);
 }
 
+/* ---------- Screenshot erkennen ---------- */
+const liesDatei = (datei) => new Promise((ok, fehler) => {
+  const leser = new FileReader();
+  leser.onload = () => ok(leser.result);
+  leser.onerror = fehler;
+  leser.readAsDataURL(datei);
+});
+
+function zeichneVorschau(daten, brett) {
+  const bild = new Image();
+  bild.onload = () => {
+    const canvas = $("#screenshot-vorschau"), ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (brett) {
+      ctx.drawImage(bild, brett.x, brett.y, brett.groesse, brett.groesse, 0, 0, canvas.width, canvas.height);
+    } else {
+      const f = Math.min(canvas.width / bild.width, canvas.height / bild.height);
+      ctx.drawImage(bild, 0, 0, bild.width * f, bild.height * f);
+    }
+  };
+  bild.src = daten;
+}
+
+async function screenshotErkennen(datei) {
+  if (!datei || !datei.type.startsWith("image/")) return;
+  const daten = await liesDatei(datei);
+  $("#screenshot-ergebnis").hidden = false;
+  $("#screenshot-text").innerHTML = '<span class="klein">Suche das Brett und erkenne die Figuren …</span>';
+  zeichneVorschau(daten, null);
+  try {
+    const r = await api("/api/erkennen", { bild: daten });
+    zeichneVorschau(daten, r.brett);
+    await zeigeErkennung(r);
+    ladeStile();
+  } catch (e) {
+    $("#screenshot-text").innerHTML = `<span class="meldung">${esc(e.message)}</span>`;
+  }
+}
+
+async function zeigeErkennung(r) {
+  const seite = (z) => (z === "b" ? "Schwarz" : "Weiß");
+  const punkte = [];
+  if (r.gelernt) punkte.push(`Neuen Figurenstil „${esc(r.gelernt)}“ aus der Grundstellung gelernt.`);
+  if (!r.stil_bekannt) punkte.push("Der Figurenstil ist unbekannt. Füge einmal einen Screenshot der <b>Grundstellung</b> von dieser Seite ein, dann klappt es zuverlässig.");
+  if (r.unsicher.length) punkte.push(`${r.unsicher.length} ${r.unsicher.length === 1 ? "Feld ist" : "Felder sind"} unsicher (gelb markiert).`);
+  if (!r.am_zug) punkte.push("Wer ist am Zug? Bitte unter dem Brett auswählen.");
+  if (r.fehler) punkte.push(esc(r.fehler));
+  zustand.gedreht = r.gedreht;
+  localStorage.setItem("gedreht", r.gedreht ? "1" : "0");
+
+  if (r.sicher) {
+    schliesseEditor();
+    await neuePartie(r.fen);
+    $("#screenshot-text").innerHTML = `<div class="ok">✓ Stellung erkannt</div>
+      <div class="klein">Am Zug: <b>${seite(r.am_zug)}</b> (${esc(r.am_zug_grund)})<br>Figurenstil: ${esc(r.figurensatz)}${r.gedreht ? " · Schwarz unten" : ""}</div>
+      ${punkte.length ? `<ul class="klein">${punkte.map((p) => `<li>${p}</li>`).join("")}</ul>` : ""}
+      <div class="knoepfe"><button id="zug-wechseln">Am Zug: ${seite(r.am_zug === "w" ? "b" : "w")} statt ${seite(r.am_zug)}</button><button id="korrigieren">Korrigieren</button></div>`;
+    $("#zug-wechseln").onclick = amZugWechseln;
+    $("#korrigieren").onclick = () => oeffneEditor();
+  } else {
+    oeffneEditor(r.fen, r.unsicher);
+    if (!r.am_zug) document.querySelectorAll("input[name=ed-zug]").forEach((i) => (i.checked = false));
+    $("#screenshot-text").innerHTML = `<div class="warnung">Bitte kurz prüfen</div>
+      <ul class="klein">${punkte.map((p) => `<li>${p}</li>`).join("")}</ul>
+      <div class="klein">Vergleiche mit dem Bild links, korrigiere bei Bedarf und klicke dann ${r.am_zug ? "„Fertig – analysieren“" : "auf die Seite, die am Zug ist"}.</div>
+      ${r.am_zug ? "" : `<div class="knoepfe"><button class="primaer" data-seite="w">Weiß ist am Zug</button><button class="primaer" data-seite="b">Schwarz ist am Zug</button></div>`}`;
+    $("#screenshot-text").querySelectorAll("[data-seite]").forEach((k) => (k.onclick = () => {
+      document.querySelector(`input[name=ed-zug][value=${k.dataset.seite}]`).checked = true;
+      $("#ed-fertig").click();
+    }));
+  }
+}
+
+async function amZugWechseln() {
+  const teile = zustand.partie.start.split(" ");
+  teile[1] = teile[1] === "w" ? "b" : "w";
+  teile[3] = "-";
+  try {
+    const s = await api("/api/stellung", { fen: teile.join(" ") });
+    await neuePartie(s.fen);
+    const knopf = $("#zug-wechseln");
+    if (knopf) knopf.textContent = `Am Zug: ${s.am_zug === "weiss" ? "Schwarz statt Weiß" : "Weiß statt Schwarz"}`;
+  } catch (e) {
+    zeigeFehler(e.message);
+  }
+}
+
+async function ladeStile() {
+  try {
+    const stile = await api("/api/figurensaetze");
+    $("#stil-liste").innerHTML = stile.map((s) => `<div class="stil"><span>${esc(s.name)}${s.eingebaut ? ' <span class="klein">(eingebaut)</span>' : ""}</span>${s.eingebaut ? "" : `<button data-loeschen="${esc(s.name)}">Löschen</button>`}</div>`).join("");
+    $("#stil-liste").querySelectorAll("[data-loeschen]").forEach((k) => (k.onclick = async () => {
+      await api("/api/figurensatz/" + encodeURIComponent(k.dataset.loeschen), undefined, undefined, "DELETE").catch((e) => zeigeFehler(e.message));
+      ladeStile();
+    }));
+  } catch { /* Liste ist nur Zusatz */ }
+}
+
+$("#ablage").onclick = () => $("#bild-datei").click();
+$("#ablage").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#bild-datei").click(); } };
+$("#bild-datei").onchange = (e) => { screenshotErkennen(e.target.files[0]); e.target.value = ""; };
+document.addEventListener("paste", (e) => {
+  const bild = [...(e.clipboardData?.items || [])].find((i) => i.kind === "file" && i.type.startsWith("image/"));
+  if (!bild) return;
+  e.preventDefault();
+  screenshotErkennen(bild.getAsFile());
+});
+document.addEventListener("dragover", (e) => {
+  if (![...e.dataTransfer.types].includes("Files")) return;
+  e.preventDefault();
+  $("#ablage").classList.add("drueber");
+});
+document.addEventListener("dragleave", (e) => { if (!e.relatedTarget) $("#ablage").classList.remove("drueber"); });
+document.addEventListener("drop", (e) => {
+  $("#ablage").classList.remove("drueber");
+  const datei = [...(e.dataTransfer?.files || [])].find((f) => f.type.startsWith("image/"));
+  if (!datei) return;
+  e.preventDefault();
+  screenshotErkennen(datei);
+});
+
 /* ---------- Start ---------- */
 (async () => {
   if (localStorage.getItem("zeit")) $("#zeit").value = localStorage.getItem("zeit");
@@ -921,6 +1074,7 @@ function zeigeFehler(text) {
     try { start = (await api("/api/stellung", { fen: ausAdresse })).fen; } catch (e) { zeigeFehler(e.message); }
   }
   await neuePartie(start);
+  ladeStile();
 })();
 </script>
 </body>

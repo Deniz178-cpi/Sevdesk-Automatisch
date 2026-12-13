@@ -2,10 +2,11 @@
 
 Ein Schachprogramm, das in einer Stellung gezielt nach **brillanten Zügen (!!)** sucht. Normale Schach-KIs zeigen immer den stärksten Zug. Dieses Programm sucht zuerst nach einem **Opfer, das funktioniert**, empfiehlt es, wenn es eines gibt, und zeigt dir die Zugfolge, mit der du es durchsetzt.
 
-![Beispiel: Lasker–Thomas 1912, 11. Dxh7+!! wird als bester brillanter Zug erkannt](beispiel.png)
+![Beispiel: Screenshot eingefügt, Stellung erkannt, 5. Sxe5!! (Légals Damenopfer) wird als bester brillanter Zug gefunden](beispiel.png)
 
 ## Was es kann
 
+- **Stellung aus Screenshot:** Screenshot eines Bretts einfügen (Strg+V), die Stellung wird automatisch erkannt und sofort analysiert.
 - **Brett im Browser:** Figuren ziehen (Maus oder Touch), Stellung frei aufbauen, FEN oder PGN einfügen.
 - **Automatische Analyse:** Bei jeder neuen Stellung rechnet Stockfish alle Opfer durch und zeigt:
   - den **besten brillanten Zug** (türkis, „!!“) mit Pfeil auf dem Brett,
@@ -15,6 +16,25 @@ Ein Schachprogramm, das in einer Stellung gezielt nach **brillanten Zügen (!!)*
   - den besten normalen Zug, falls es keinen brillanten gibt.
 - **Modus „Mutig“:** Gibt es keinen brillanten Zug, wird ein spielbares Opfer statt des sicheren Zugs empfohlen.
 - **Partie durchsuchen:** Prüft jede Stellung einer Partie. `!!` = brillant gespielt, 💡 = hier gab es einen brillanten Zug, der verpasst wurde.
+
+## Stellung aus einem Screenshot
+
+1. Auf Lichess, Chess.com oder einer anderen Seite die Stellung anzeigen.
+2. Windows: **Win+Umschalt+S** drücken und das Brett ausschneiden (ein größerer Ausschnitt mit Seitenleisten geht auch).
+3. Im Brillanz-Finder **Strg+V** drücken. Alternativ das Bild hineinziehen oder „Bild auswählen“.
+
+Das Programm findet das Brett im Bild, erkennt alle Figuren und analysiert sofort. Erkannt werden außerdem:
+
+- **Ausrichtung:** ob Weiß oder Schwarz unten steht.
+- **Wer am Zug ist:** aus der farbigen Markierung des letzten Zuges (Lichess und Chess.com zeigen sie standardmäßig an) oder weil eine Seite im Schach steht. Ist das nicht eindeutig, fragt das Programm mit zwei Knöpfen nach.
+
+Ist sich das Programm bei einem Feld nicht sicher (z. B. unter einem eingezeichneten Pfeil), öffnet es den Editor und markiert das Feld gelb. Dort lässt sich alles mit einem Klick korrigieren. Mit dem Vorschaubild daneben lässt sich vergleichen.
+
+### Figurenstile anlernen (z. B. Chess.com)
+
+Eingebaut ist der Standard-Figurenstil von Lichess. Jede Seite und jeder Figurenstil sieht etwas anders aus. Damit die Erkennung auch dort zuverlässig klappt, **einmal einen Screenshot der Grundstellung** von der Seite einfügen (eine neue Partie, noch kein Zug gemacht). Das Programm merkt, dass der Stil unbekannt ist, lernt ihn daraus automatisch und speichert ihn als „Stil 1“, „Stil 2“ usw. im Ordner `daten/`. Danach werden Screenshots in diesem Stil sicher erkannt. Unter „Figurenstile“ lassen sich angelernte Stile wieder löschen.
+
+Grenzen: Das Brett muss gerade und vollständig im Bild sein. Fotos eines echten Bretts (schräg, mit Schatten) werden nicht erkannt. Rochade- und En-passant-Rechte lassen sich aus einem Bild nicht ablesen: Rochade wird erlaubt, wenn König und Turm auf ihren Startfeldern stehen.
 
 ## Wann ist ein Zug brillant?
 
@@ -67,6 +87,7 @@ So setzt du ihn durch: 5. Nxe5 dxe5 6. Qxg4 ...
 
 ## Stellung von Lichess oder Chess.com übernehmen
 
+- **Screenshot:** siehe oben, am schnellsten.
 - **FEN:** In der Analyse „Teilen“ bzw. „FEN“ kopieren und unter „Stellung oder Partie laden“ einfügen.
 - **PGN:** Partie als PGN exportieren und einfügen, dann mit ▶ durchgehen oder „Partie durchsuchen“.
 - Direkt per Adresse: `http://127.0.0.1:8765/?fen=…`
@@ -80,9 +101,9 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-Die Engine-Tests (bekannte brillante Züge: Légals Matt, Lasker–Thomas 1912, ersticktes Matt) laufen nur, wenn Stockfish gefunden wird.
+Die Engine-Tests (bekannte brillante Züge: Légals Matt, Lasker–Thomas 1912, ersticktes Matt) laufen nur, wenn Stockfish gefunden wird. Die Screenshot-Tests nutzen die Bilder in `tests/bilder/`: Bretter mit Seitenleisten, gedreht, als verkleinertes JPEG und in einem fremden Figurenstil, der erst aus der Grundstellung gelernt wird.
 
 ## Lizenzen
 
 - [Stockfish](https://stockfishchess.org) und [python-chess](https://github.com/niklasf/python-chess) stehen unter der GPL-3.0. Stockfish wird beim Start getrennt heruntergeladen.
-- Die Figurengrafiken liefert python-chess.
+- Die Figurengrafiken liefert python-chess. Bildverarbeitung mit [NumPy](https://numpy.org) und [Pillow](https://python-pillow.org).

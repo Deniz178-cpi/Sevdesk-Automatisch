@@ -15,7 +15,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
-from . import stockfish
+from . import erkennung, stockfish
 from .analyse import Abgebrochen, Analysator
 from .ausgabe import ergebnis_dict
 
@@ -47,6 +47,8 @@ class Zustand:
     fehler: str = ""
     abbruch: threading.Event | None = None
     lock = threading.Lock()
+    figurensaetze: list[erkennung.Figurensatz] | None = None
+    figuren_lock = threading.Lock()
 
 
 zustand = Zustand()
@@ -103,6 +105,14 @@ class AnalyseAnfrage(FenAnfrage):
 
 class PgnAnfrage(BaseModel):
     pgn: str = Field(max_length=200_000)
+
+
+class BildAnfrage(BaseModel):
+    bild: str = Field(max_length=40_000_000)  # Data-URL oder Base64
+
+
+class FigurensatzAnfrage(BildAnfrage):
+    name: str = Field("", max_length=60)
 
 
 def stellung_dict(board: chess.Board) -> dict:
@@ -200,3 +210,96 @@ def pgn(anfrage: PgnAnfrage) -> dict:
     kopf = partie.headers
     titel = " – ".join(x for x in (kopf.get("White", ""), kopf.get("Black", "")) if x and x != "?")
     return {"start": start, "zuege": zuege, "titel": titel}
+
+
+# ---------------------------------------------------------------- Screenshot-Erkennung
+
+
+def figurensaetze(neu_laden: bool = False) -> list[erkennung.Figurensatz]:
+    with zustand.figuren_lock:
+        if zustand.figurensaetze is None or neu_laden:
+            zustand.figurensaetze = erkennung.lade_figurensaetze()
+        return zustand.figurensaetze
+
+
+def _bild(daten: str):
+    try:
+        return erkennung.lade_bild(daten)
+    except erkennung.ErkennungsFehler as fehler:
+        raise HTTPException(400, str(fehler))
+    except ValueError:
+        raise HTTPException(400, "Das Bild konnte nicht gelesen werden.")
+
+
+def _pruefe(fen: str) -> str | None:
+    """Fehlermeldung, falls die Stellung nicht regelgerecht ist, sonst None."""
+    try:
+        lade_stellung(fen)
+    except HTTPException as fehler:
+        return str(fehler.detail)
+    return None
+
+
+@app.post("/api/erkennen")
+def erkennen(anfrage: BildAnfrage) -> dict:
+    bild = _bild(anfrage.bild)
+    try:
+        ergebnis = erkennung.erkenne(bild, figurensaetze())
+        gelernt = None
+        # Grundstellung in unbekanntem Stil: Stil automatisch anlernen und neu erkennen.
+        if ergebnis.grundstellung and ergebnis.guete > erkennung.STIL_LERNEN:
+            gelernt = erkennung.speichere_figurensatz(bild).name
+            ergebnis = erkennung.erkenne(bild, figurensaetze(neu_laden=True))
+    except erkennung.ErkennungsFehler as fehler:
+        raise HTTPException(422, str(fehler))
+
+    am_zug, grund = ergebnis.am_zug, ergebnis.am_zug_grund
+    if am_zug is None and ergebnis.grundstellung:
+        am_zug, grund = "w", "Grundstellung"
+    if am_zug is None:
+        # Steht eine Seite im Schach, obwohl sie nicht am Zug wäre, ist die andere am Zug.
+        moeglich = [seite for seite in ("w", "b") if _pruefe(ergebnis.fen(seite)) is None]
+        if len(moeglich) == 1:
+            am_zug, grund = moeglich[0], "einzige mögliche Seite (sonst stünde der Gegner im Schach)"
+    fen = ergebnis.fen(am_zug or "w")
+    fehler = _pruefe(fen)
+    if fehler is None:
+        fen = lade_stellung(fen).fen()  # Rochaderechte auf das Mögliche kürzen
+    return {
+        "fen": fen,
+        "am_zug": am_zug,
+        "am_zug_grund": grund,
+        "gedreht": ergebnis.gedreht,
+        "unsicher": ergebnis.unsicher,
+        "brett": ergebnis.brett.als_dict(),
+        "figurensatz": ergebnis.figurensatz,
+        "stil_bekannt": ergebnis.stil_bekannt,
+        "gelernt": gelernt,
+        "grundstellung": ergebnis.grundstellung,
+        "fehler": fehler,
+        "sicher": ergebnis.stil_bekannt and not ergebnis.unsicher and am_zug is not None and fehler is None,
+    }
+
+
+@app.get("/api/figurensaetze")
+def figurensaetze_liste() -> list[dict]:
+    return [{"name": s.name, "eingebaut": s.eingebaut, "vorlagen": len(s.vorlagen)} for s in figurensaetze()]
+
+
+@app.post("/api/figurensatz")
+def figurensatz_lernen(anfrage: FigurensatzAnfrage) -> dict:
+    bild = _bild(anfrage.bild)
+    try:
+        satz = erkennung.speichere_figurensatz(bild, anfrage.name)
+    except erkennung.ErkennungsFehler as fehler:
+        raise HTTPException(422, str(fehler))
+    figurensaetze(neu_laden=True)
+    return {"name": satz.name, "vorlagen": len(satz.vorlagen)}
+
+
+@app.delete("/api/figurensatz/{name}")
+def figurensatz_loeschen(name: str) -> dict:
+    if not erkennung.loesche_figurensatz(name):
+        raise HTTPException(404, "Diesen Figurensatz gibt es nicht (der Standardsatz lässt sich nicht löschen).")
+    figurensaetze(neu_laden=True)
+    return {"geloescht": name}
