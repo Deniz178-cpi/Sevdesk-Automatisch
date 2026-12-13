@@ -1,0 +1,927 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brillanz-Finder</title>
+<style>
+  :root {
+    --bg: #1f2124;
+    --panel: #2a2d31;
+    --panel-2: #33373c;
+    --text: #e9e7e3;
+    --muted: #a5a29c;
+    --line: #42464c;
+    --hell: #eedcb8;
+    --dunkel: #b0835a;
+    --brillant: #1fb7b0;
+    --spekulativ: #e8a33b;
+    --bester: #7fb24a;
+    --einziger: #5b9bd5;
+    --fehler: #d9534f;
+    --auswahl: rgba(255, 221, 87, .55);
+    --letzter: rgba(255, 221, 87, .35);
+    --figurine: "Segoe UI Symbol", "DejaVu Sans", "Noto Sans Symbols 2", "Arial Unicode MS", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 18px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 19px; margin: 0; letter-spacing: .2px; }
+  header h1 span { color: var(--brillant); }
+  #engine { margin-left: auto; color: var(--muted); font-size: 13px; }
+  .fehlerbanner { background: var(--fehler); color: #fff; padding: 10px 18px; }
+  main { display: grid; grid-template-columns: minmax(300px, 620px) minmax(300px, 1fr); gap: 22px; padding: 18px; max-width: 1280px; margin: 0 auto; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 10px; } }
+
+  /* Brett */
+  .brett-zeile { display: flex; gap: 8px; }
+  #evalbar { width: 22px; border-radius: 4px; overflow: hidden; background: #403d39; position: relative; flex: none; }
+  #evalbar .weiss { position: absolute; left: 0; right: 0; bottom: 0; background: #f3f1ec; transition: height .4s; }
+  #evalbar .zahl { position: absolute; left: 0; right: 0; font-size: 10px; text-align: center; font-weight: 700; color: #222; z-index: 1; }
+  .brett-rahmen { position: relative; flex: 1; aspect-ratio: 1; user-select: none; touch-action: none; }
+  #brett { display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); width: 100%; height: 100%; border-radius: 4px; overflow: hidden; }
+  .feld { position: relative; }
+  .feld.hell { background: var(--hell); }
+  .feld.dunkel { background: var(--dunkel); }
+  .feld.letzter::before, .feld.ausgewaehlt::before { content: ""; position: absolute; inset: 0; }
+  .feld.letzter::before { background: var(--letzter); }
+  .feld.ausgewaehlt::before { background: var(--auswahl); }
+  .feld.schach { background: radial-gradient(circle, #ff3b30 0%, rgba(255, 59, 48, .6) 40%, transparent 75%), var(--hell); }
+  .feld.dunkel.schach { background: radial-gradient(circle, #ff3b30 0%, rgba(255, 59, 48, .6) 40%, transparent 75%), var(--dunkel); }
+  .feld img { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+  .feld img.gezogen { opacity: .3; }
+  .feld .ziel { position: absolute; inset: 36%; border-radius: 50%; background: rgba(20, 20, 20, .28); z-index: 2; pointer-events: none; }
+  .feld .ziel.schlag { inset: 4%; background: transparent; border: 5px solid rgba(20, 20, 20, .28); }
+  .feld .koord { position: absolute; font-size: 11px; font-weight: 700; z-index: 1; pointer-events: none; }
+  .feld .koord.reihe { top: 2px; left: 3px; }
+  .feld .koord.linie { bottom: 1px; right: 4px; }
+  .feld.hell .koord { color: var(--dunkel); }
+  .feld.dunkel .koord { color: var(--hell); }
+  #pfeile { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; }
+  #schwebend { position: fixed; pointer-events: none; z-index: 50; transform: translate(-50%, -50%); }
+  #umwandlung { position: absolute; inset: 0; background: rgba(0, 0, 0, .55); display: none; align-items: center; justify-content: center; z-index: 10; border-radius: 4px; }
+  #umwandlung.offen { display: flex; }
+  #umwandlung div { display: flex; gap: 6px; background: var(--panel); padding: 10px; border-radius: 10px; }
+  #umwandlung button { width: 64px; height: 64px; padding: 4px; background: var(--hell); border-radius: 8px; }
+
+  .leiste { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  button, select { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 7px; padding: 6px 11px; cursor: pointer; }
+  button:hover { border-color: #6a6f77; }
+  button.primaer { background: var(--brillant); border-color: var(--brillant); color: #062523; font-weight: 700; }
+  button.aktiv { outline: 2px solid var(--brillant); }
+  button:disabled { opacity: .5; cursor: default; }
+  .am-zug { margin-left: auto; align-self: center; color: var(--muted); font-size: 14px; }
+  .am-zug b { color: var(--text); }
+
+  #editor { margin-top: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: none; }
+  #editor.offen { display: block; }
+  #palette { display: grid; grid-template-columns: repeat(7, minmax(0, 54px)); gap: 5px; }
+  #palette button { padding: 2px; aspect-ratio: 1; background: var(--hell); display: grid; place-items: center; min-width: 0; }
+  #palette button img { width: 100%; height: 100%; }
+  #palette button.loeschen { background: var(--panel-2); font-size: 18px; }
+  #palette button.gewaehlt { outline: 3px solid var(--brillant); }
+  .editor-optionen { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; align-items: center; font-size: 14px; }
+  .editor-optionen label { display: inline-flex; gap: 5px; align-items: center; }
+
+  #zugliste { margin-top: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; max-height: 190px; overflow: auto; font-family: var(--figurine); font-size: 14px; }
+  #zugliste .nr { color: var(--muted); margin-right: 2px; }
+  #zugliste .z { display: inline-block; padding: 1px 5px; border-radius: 4px; cursor: pointer; margin-right: 2px; }
+  #zugliste .z:hover { background: var(--panel-2); }
+  #zugliste .z.jetzt { background: var(--line); }
+  #zugliste .z.brillant { color: var(--brillant); font-weight: 700; }
+  #zugliste .verpasst { color: var(--spekulativ); cursor: pointer; font-size: 12px; margin-right: 4px; }
+  .leer { color: var(--muted); font-family: system-ui, sans-serif; }
+
+  /* Panel */
+  .panel { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .karte { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .einstellungen { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; font-size: 14px; }
+  .einstellungen label { display: inline-flex; gap: 6px; align-items: center; }
+  #ergebnis { position: relative; min-height: 170px; }
+  #ergebnis.laeuft::after { content: ""; position: absolute; top: 14px; right: 16px; width: 16px; height: 16px; border: 2px solid var(--muted); border-top-color: transparent; border-radius: 50%; animation: dreh .8s linear infinite; }
+  @keyframes dreh { to { transform: rotate(360deg); } }
+  .titel { font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); font-weight: 700; }
+  .empfehlung { display: flex; align-items: center; gap: 14px; margin: 8px 0 6px; }
+  .symbol { width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; font-weight: 900; font-size: 22px; color: #fff; flex: none; }
+  .brillant .symbol { background: var(--brillant); }
+  .spekulativ .symbol { background: var(--spekulativ); }
+  .bester .symbol { background: var(--bester); }
+  .einziger .symbol { background: var(--einziger); }
+  .zug-gross { font-family: var(--figurine); font-size: 32px; font-weight: 700; line-height: 1.1; }
+  .brillant .zug-gross { color: var(--brillant); }
+  .spekulativ .zug-gross { color: var(--spekulativ); }
+  .bewertung { color: var(--muted); font-size: 14px; }
+  .opfer { display: inline-block; margin: 2px 0 6px; padding: 2px 9px; border-radius: 99px; background: rgba(31, 183, 176, .15); color: var(--brillant); font-size: 13px; font-weight: 600; }
+  .spekulativ .opfer { background: rgba(232, 163, 59, .15); color: var(--spekulativ); }
+  .hinweis { margin: 6px 0 10px; }
+  .variante { font-family: var(--figurine); background: var(--panel-2); border-radius: 8px; padding: 8px 10px; line-height: 1.9; }
+  .variante .nr { color: var(--muted); margin-right: 3px; }
+  .variante .vz { padding: 2px 4px; border-radius: 4px; cursor: pointer; }
+  .fz { font-family: var(--figurine); }
+  .variante .vz:hover, .variante .vz.jetzt { background: var(--line); }
+  .variante .vz.erster { color: var(--brillant); font-weight: 700; }
+  .knoepfe { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  #vorschau-leiste { display: none; align-items: center; gap: 6px; margin-top: 8px; font-size: 13px; color: var(--muted); }
+  #vorschau-leiste.offen { display: flex; }
+
+  .liste h3 { font-size: 13px; margin: 0 0 6px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+  .liste + .liste { margin-top: 12px; }
+  .zeile { display: grid; grid-template-columns: 82px 62px 1fr auto; gap: 8px; align-items: center; padding: 5px 6px; border-radius: 6px; font-size: 14px; }
+  .zeile:hover { background: var(--panel-2); }
+  .zeile .z { font-family: var(--figurine); font-weight: 700; }
+  .zeile .w { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .zeile .info { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .zeile button { padding: 2px 8px; font-size: 13px; }
+  .tag-brillant { color: var(--brillant); }
+  .tag-spekulativ { color: var(--spekulativ); }
+  .tag-unkorrekt { color: var(--fehler); }
+  details summary { cursor: pointer; font-weight: 600; }
+  details[open] summary { margin-bottom: 10px; }
+  textarea, input[type=text] { width: 100%; font: 13px/1.4 ui-monospace, Consolas, monospace; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; }
+  textarea { min-height: 110px; resize: vertical; }
+  .klein { font-size: 13px; color: var(--muted); }
+  .meldung { color: var(--fehler); font-size: 14px; min-height: 1em; }
+  #scan-status { font-size: 13px; color: var(--muted); }
+  .erklaerung p { margin: 6px 0; }
+  .erklaerung ol { margin: 6px 0; padding-left: 20px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>♞ Brillanz-Finder <span>!!</span></h1>
+  <div id="engine">Engine wird geladen …</div>
+</header>
+<div id="fehlerbanner" class="fehlerbanner" hidden></div>
+
+<main>
+  <section>
+    <div class="brett-zeile">
+      <div id="evalbar" title="Bewertung"><div class="weiss" style="height:50%"></div><div class="zahl"></div></div>
+      <div class="brett-rahmen" id="rahmen">
+        <div id="brett"></div>
+        <svg id="pfeile" viewBox="0 0 8 8"></svg>
+        <div id="umwandlung"><div></div></div>
+      </div>
+    </div>
+
+    <div class="leiste">
+      <button id="zurueck" title="Zug zurück (Pfeil links)">◀</button>
+      <button id="vor" title="Zug vor (Pfeil rechts)">▶</button>
+      <button id="drehen" title="Brett drehen">⇅ Drehen</button>
+      <button id="neu">Grundstellung</button>
+      <button id="bearbeiten">✎ Stellung aufbauen</button>
+      <span class="am-zug" id="am-zug"></span>
+    </div>
+
+    <div id="editor">
+      <div id="palette"></div>
+      <div class="editor-optionen">
+        <span>Am Zug:</span>
+        <label><input type="radio" name="ed-zug" value="w" checked> Weiß</label>
+        <label><input type="radio" name="ed-zug" value="b"> Schwarz</label>
+        <span style="margin-left:8px">Rochade:</span>
+        <label><input type="checkbox" id="ed-K" checked> W 0-0</label>
+        <label><input type="checkbox" id="ed-Q" checked> W 0-0-0</label>
+        <label><input type="checkbox" id="ed-k" checked> S 0-0</label>
+        <label><input type="checkbox" id="ed-q" checked> S 0-0-0</label>
+      </div>
+      <div class="editor-optionen">
+        <button id="ed-leer">Brett leeren</button>
+        <button id="ed-grund">Grundstellung</button>
+        <button id="ed-fertig" class="primaer">Fertig – analysieren</button>
+        <span class="meldung" id="ed-meldung"></span>
+      </div>
+      <p class="klein">Figur unten wählen und aufs Feld klicken. Klick auf dieselbe Figur oder ✕ entfernt sie. Rechtsklick löscht auch.</p>
+    </div>
+
+    <div id="zugliste"><span class="leer">Noch keine Züge. Ziehe Figuren auf dem Brett oder lade eine Partie.</span></div>
+  </section>
+
+  <section class="panel">
+    <div class="karte einstellungen">
+      <label>Bedenkzeit
+        <select id="zeit">
+          <option value="1">1 s (schnell)</option>
+          <option value="2" selected>2 s</option>
+          <option value="4">4 s</option>
+          <option value="8">8 s (gründlich)</option>
+          <option value="15">15 s</option>
+        </select>
+      </label>
+      <label title="Gibt es kein brillantes Opfer, wird ein spielbares, spekulatives Opfer empfohlen statt des sicheren Zugs."><input type="checkbox" id="mutig"> Mutig: auch riskante Opfer empfehlen</label>
+      <label><input type="checkbox" id="auto" checked> Automatisch analysieren</label>
+      <button id="analysieren">Analysieren</button>
+    </div>
+
+    <div class="karte" id="ergebnis">
+      <div class="titel">Ergebnis</div>
+      <p class="klein">Stelle eine Stellung ein, die Analyse startet automatisch.</p>
+    </div>
+
+    <div class="karte" id="listen" hidden></div>
+
+    <details class="karte" id="laden">
+      <summary>Stellung oder Partie laden</summary>
+      <label class="klein" for="fen">FEN (z. B. aus Lichess oder Chess.com: „Teilen“ → FEN kopieren)</label>
+      <input type="text" id="fen" spellcheck="false" placeholder="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1">
+      <div class="knoepfe"><button id="fen-laden">FEN laden</button><button id="fen-kopieren">Aktuelle FEN kopieren</button></div>
+      <p></p>
+      <label class="klein" for="pgn">PGN einer Partie</label>
+      <textarea id="pgn" spellcheck="false" placeholder="1. e4 e5 2. Nf3 d6 3. Bc4 Bg4 4. Nc3 g6 ..."></textarea>
+      <div class="knoepfe"><button id="pgn-laden">Partie laden</button></div>
+      <div class="meldung" id="laden-meldung"></div>
+    </details>
+
+    <div class="karte">
+      <div class="titel">Partie nach brillanten Zügen durchsuchen</div>
+      <p class="klein">Prüft jede Stellung der geladenen Partie: <b class="tag-brillant">!!</b> = brillant gespielt, <b class="tag-spekulativ">💡</b> = hier gab es einen brillanten Zug, der nicht gespielt wurde.</p>
+      <div class="knoepfe">
+        <button id="scan">Partie durchsuchen</button>
+        <select id="scan-zeit" title="Bedenkzeit pro Stellung"><option value="0.5">0,5 s pro Zug</option><option value="1" selected>1 s pro Zug</option><option value="2">2 s pro Zug</option></select>
+        <span id="scan-status"></span>
+      </div>
+    </div>
+
+    <details class="karte erklaerung">
+      <summary>Was ist ein brillanter Zug?</summary>
+      <p>Normale Schach-KIs zeigen immer den stärksten Zug. Dieses Programm sucht gezielt nach <b>brillanten Zügen (!!)</b>: Opfern, die funktionieren. Ein Zug gilt als brillant, wenn</p>
+      <ol>
+        <li>er eine Figur opfert (mindestens zwei Bauerneinheiten, z. B. Läufer gegen Bauer oder Turm gegen Springer),</li>
+        <li>er der beste oder fast der beste Zug ist (höchstens 3 Prozentpunkte Gewinnchance schlechter),</li>
+        <li>du danach nicht schlechter stehst, und</li>
+        <li>du nicht ohnehin schon klar gewonnen hättest – außer das Opfer setzt schneller matt.</li>
+      </ol>
+      <p>Gibt es mehrere, wird der stärkste empfohlen. Gibt es keinen, zeigt das Programm spekulative Opfer (spielbar, aber etwas schwächer) und den besten normalen Zug. Mit <b>„Mutig“</b> wird bei fehlendem brillanten Zug das spekulative Opfer empfohlen.</p>
+      <p>Unter „So setzt du ihn durch“ steht die Folge, mit der die Engine das Opfer zu Ende spielt. Klick auf einen Zug zeigt die Stellung.</p>
+      <p class="klein">Hinweis: Für eigene Analysen, Training und Puzzles gedacht. In laufenden Online-Partien ist Engine-Hilfe nicht erlaubt.</p>
+    </details>
+  </section>
+</main>
+<img id="schwebend" hidden alt="">
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+const LINIEN = "abcdefgh";
+const FIGURINEN = { K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘" };
+const FARBEN = { brillant: "#1fb7b0", spekulativ: "#e8a33b", bester: "#7fb24a", einziger: "#5b9bd5" };
+const SYMBOLE = { brillant: "!!", spekulativ: "!?", bester: "★", einziger: "!" };
+
+const zustand = {
+  partie: { start: START, zuege: [] },  // zuege: {uci, san, fen}
+  index: 0,                             // Anzahl gespielter Züge der angezeigten Stellung
+  stellung: null,                       // Antwort von /api/stellung
+  gedreht: localStorage.getItem("gedreht") === "1",
+  auswahl: null,
+  editor: null,                         // {feld: {...}, figur: "wP"}
+  analyse: null,
+  vorschau: null,                       // {zug, schritt}
+  markierungen: {},                     // index -> {art, tipp}
+  scan: null,
+  hover: null,
+};
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fig = (san) => esc(san).replace(/[KQRBN]/g, (c) => FIGURINEN[c]);
+// Texte vom Server markieren Züge als [[Lxh7+]]: als Figurinen anzeigen bzw. für Tooltips entfernen.
+const mitZuegen = (text) => esc(text).replace(/\[\[(.+?)\]\]/g, (_, san) => `<b class="fz">${fig(san)}</b>`);
+const ohneMarken = (text) => String(text).replace(/\[\[(.+?)\]\]/g, "$1");
+const chance = (cp) => 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * Math.max(-2000, Math.min(2000, cp)))) - 1);
+
+async function api(pfad, daten, signal) {
+  const antwort = await fetch(pfad, {
+    method: daten ? "POST" : "GET",
+    headers: daten ? { "Content-Type": "application/json" } : {},
+    body: daten ? JSON.stringify(daten) : undefined,
+    signal,
+  });
+  const json = await antwort.json().catch(() => ({}));
+  if (!antwort.ok) {
+    const fehler = new Error(typeof json.detail === "string" ? json.detail : "Fehler " + antwort.status);
+    fehler.status = antwort.status;
+    throw fehler;
+  }
+  return json;
+}
+
+/* ---------- Stellung lesen/schreiben ---------- */
+function fenZuFeldern(fen) {
+  const felder = {};
+  fen.split(" ")[0].split("/").forEach((reihe, i) => {
+    let linie = 0;
+    for (const c of reihe) {
+      if (/\d/.test(c)) linie += Number(c);
+      else { felder[LINIEN[linie] + (8 - i)] = (c === c.toUpperCase() ? "w" : "b") + c.toUpperCase(); linie++; }
+    }
+  });
+  return felder;
+}
+function felderZuFen(felder, amZug, rochade) {
+  const reihen = [];
+  for (let r = 8; r >= 1; r--) {
+    let s = "", leer = 0;
+    for (let l = 0; l < 8; l++) {
+      const f = felder[LINIEN[l] + r];
+      if (!f) { leer++; continue; }
+      if (leer) { s += leer; leer = 0; }
+      s += f[0] === "w" ? f[1] : f[1].toLowerCase();
+    }
+    reihen.push(s + (leer || ""));
+  }
+  return `${reihen.join("/")} ${amZug} ${rochade || "-"} - 0 1`;
+}
+const aktuelleFen = () => zustand.index === 0 ? zustand.partie.start : zustand.partie.zuege[zustand.index - 1].fen;
+
+/* ---------- Brett zeichnen ---------- */
+function feldXY(name) {
+  const l = LINIEN.indexOf(name[0]), r = Number(name[1]);
+  return zustand.gedreht ? [7 - l + 0.5, r - 1 + 0.5] : [l + 0.5, 8 - r + 0.5];
+}
+
+function zeichneBrett() {
+  const brett = $("#brett");
+  let fen, letzter = null, felder;
+  if (zustand.editor) {
+    felder = zustand.editor.felder;
+  } else if (zustand.vorschau) {
+    const v = zustand.vorschau, z = v.zug;
+    fen = v.schritt === 0 ? aktuelleFen() : z.pv_fens[v.schritt - 1];
+    letzter = v.schritt === 0 ? letzterZug() : z.pv[v.schritt - 1];
+    felder = fenZuFeldern(fen);
+  } else {
+    fen = aktuelleFen();
+    letzter = letzterZug();
+    felder = fenZuFeldern(fen);
+  }
+  const ziele = zustand.auswahl ? zielFelder(zustand.auswahl) : [];
+  const amZug = fen ? fen.split(" ")[1] : null;
+  const imSchach = !zustand.editor && !zustand.vorschau && zustand.stellung && zustand.stellung.schach;
+
+  brett.innerHTML = "";
+  for (let zeile = 0; zeile < 8; zeile++) {
+    for (let spalte = 0; spalte < 8; spalte++) {
+      const l = zustand.gedreht ? 7 - spalte : spalte;
+      const r = zustand.gedreht ? zeile + 1 : 8 - zeile;
+      const name = LINIEN[l] + r;
+      const div = document.createElement("div");
+      div.className = "feld " + ((l + r) % 2 === 1 ? "dunkel" : "hell");
+      div.dataset.feld = name;
+      if (letzter && (letzter.slice(0, 2) === name || letzter.slice(2, 4) === name)) div.classList.add("letzter");
+      if (zustand.auswahl === name) div.classList.add("ausgewaehlt");
+      const figur = felder[name];
+      if (figur) {
+        const img = document.createElement("img");
+        img.src = `/figuren/${figur}.svg`;
+        img.alt = figur;
+        img.draggable = false;
+        div.appendChild(img);
+        if (imSchach && figur[1] === "K" && figur[0] === amZug) div.classList.add("schach");
+      }
+      if (ziele.includes(name)) {
+        const punkt = document.createElement("div");
+        punkt.className = "ziel" + (figur ? " schlag" : "");
+        div.appendChild(punkt);
+      }
+      if (spalte === 0) div.insertAdjacentHTML("beforeend", `<span class="koord reihe">${r}</span>`);
+      if (zeile === 7) div.insertAdjacentHTML("beforeend", `<span class="koord linie">${LINIEN[l]}</span>`);
+      brett.appendChild(div);
+    }
+  }
+  zeichnePfeile();
+}
+
+function letzterZug() {
+  return zustand.index > 0 ? zustand.partie.zuege[zustand.index - 1].uci : null;
+}
+
+function pfeil(uci, farbe, deckkraft = 0.85) {
+  const [x1, y1] = feldXY(uci.slice(0, 2)), [x2, y2] = feldXY(uci.slice(2, 4));
+  const dx = x2 - x1, dy = y2 - y1, laenge = Math.hypot(dx, dy);
+  const ux = dx / laenge, uy = dy / laenge, kopf = 0.42, breite = 0.3;
+  const sx = x2 - ux * kopf, sy = y2 - uy * kopf;
+  const px = -uy * breite, py = ux * breite;
+  return `<g opacity="${deckkraft}" fill="${farbe}" stroke="${farbe}">
+    <line x1="${x1}" y1="${y1}" x2="${sx}" y2="${sy}" stroke-width="0.17" stroke-linecap="round"/>
+    <polygon points="${x2 - ux * 0.05},${y2 - uy * 0.05} ${sx + px},${sy + py} ${sx - px},${sy - py}" stroke="none"/></g>`;
+}
+
+function zeichnePfeile() {
+  const svg = $("#pfeile");
+  let inhalt = "";
+  const a = zustand.analyse;
+  if (zustand.vorschau) {
+    const v = zustand.vorschau;
+    if (v.schritt < v.zug.pv.length) inhalt += pfeil(v.zug.pv[v.schritt], v.schritt === 0 ? FARBEN[a.empfehlung_art] || FARBEN.bester : "#c8c4bc", 0.8);
+  } else if (!zustand.editor && a && a.fen === aktuelleFen() && a.empfehlung) {
+    const bester = a.beste[0];
+    if (bester && bester.uci !== a.empfehlung.uci) inhalt += pfeil(bester.uci, FARBEN.bester, 0.45);
+    inhalt += pfeil(a.empfehlung.uci, FARBEN[a.empfehlung_art] || FARBEN.bester, 0.9);
+  }
+  if (zustand.hover) inhalt += pfeil(zustand.hover.uci, zustand.hover.farbe, 0.95);
+  svg.innerHTML = inhalt;
+}
+
+function zeichneEvalbar() {
+  const a = zustand.analyse, balken = $("#evalbar .weiss"), zahl = $("#evalbar .zahl");
+  if (!a || !a.beste || !a.beste.length || a.fen !== aktuelleFen()) {
+    if (a && a.status === "matt") {
+      const weissGewinnt = a.am_zug === "schwarz";
+      balken.style.height = weissGewinnt ? "100%" : "0%";
+      zahl.textContent = weissGewinnt ? "1-0" : "0-1";
+    }
+    return;
+  }
+  const b = a.beste[0];
+  const wert = b.matt_weiss != null ? (b.matt_weiss > 0 ? 100 : 0) : chance(b.cp_weiss);
+  balken.style.height = wert + "%";
+  const oben = wert < 50;
+  zahl.textContent = b.matt_weiss != null ? "M" + Math.abs(b.matt_weiss) : Math.abs(b.cp_weiss / 100).toFixed(1);
+  zahl.style.top = oben ? "4px" : "";
+  zahl.style.bottom = oben ? "" : "4px";
+  zahl.style.color = oben ? "#f3f1ec" : "#222";
+  // Gedrehtes Brett: Schwarz unten, also Balken umdrehen (Zahl bleibt lesbar).
+  $("#evalbar").style.transform = zustand.gedreht ? "rotate(180deg)" : "";
+  zahl.style.transform = zustand.gedreht ? "rotate(180deg)" : "";
+}
+
+function zeichneAmZug() {
+  const s = zustand.stellung;
+  if (zustand.editor) { $("#am-zug").textContent = "Stellung aufbauen"; return; }
+  if (!s) return;
+  const seite = s.am_zug === "weiss" ? "Weiß" : "Schwarz";
+  const zusatz = { matt: " – Schachmatt", patt: " – Patt", remis: " – Remis" }[s.status] || (s.schach ? " – Schach!" : "");
+  $("#am-zug").innerHTML = `Am Zug: <b>${seite}</b>${zusatz}`;
+}
+
+function zeichneZugliste() {
+  const liste = $("#zugliste");
+  const zuege = zustand.partie.zuege;
+  if (!zuege.length) { liste.innerHTML = '<span class="leer">Noch keine Züge. Ziehe Figuren auf dem Brett oder lade eine Partie.</span>'; return; }
+  const startFen = zustand.partie.start.split(" ");
+  let nummer = Number(startFen[5]) || 1;
+  let schwarz = startFen[1] === "b";
+  let html = "";
+  zuege.forEach((z, i) => {
+    if (!schwarz) html += `<span class="nr">${nummer}.</span>`;
+    else if (i === 0) html += `<span class="nr">${nummer}…</span>`;
+    const mark = zustand.markierungen[i];
+    if (mark && mark.art === "verpasst") html += `<span class="verpasst" data-index="${i}" title="${esc(mark.tipp)}">💡</span>`;
+    const klasse = "z" + (i + 1 === zustand.index ? " jetzt" : "") + (mark && mark.art === "brillant" ? " brillant" : "");
+    html += `<span class="${klasse}" data-index="${i + 1}">${fig(z.san)}${mark && mark.art === "brillant" ? "!!" : ""}</span> `;
+    if (schwarz) nummer++;
+    schwarz = !schwarz;
+  });
+  liste.innerHTML = html;
+  const jetzt = liste.querySelector(".jetzt");
+  if (jetzt) jetzt.scrollIntoView({ block: "nearest" });
+}
+
+function zeichneAlles() {
+  zeichneBrett();
+  zeichneAmZug();
+  zeichneZugliste();
+  zeichneEvalbar();
+  $("#zurueck").disabled = zustand.index === 0 || !!zustand.editor;
+  $("#vor").disabled = zustand.index >= zustand.partie.zuege.length || !!zustand.editor;
+}
+
+/* ---------- Stellung wechseln ---------- */
+async function geheZu(index) {
+  zustand.index = Math.max(0, Math.min(index, zustand.partie.zuege.length));
+  zustand.auswahl = null;
+  zustand.vorschau = null;
+  $("#vorschau-leiste")?.classList.remove("offen");
+  try {
+    zustand.stellung = await api("/api/stellung", { fen: aktuelleFen() });
+  } catch (e) {
+    zustand.stellung = null;
+    zeigeFehler(e.message);
+  }
+  zeichneAlles();
+  if (zustand.analyse && zustand.analyse.fen === aktuelleFen()) zeigeErgebnis(zustand.analyse);
+  else autoAnalyse();
+}
+
+function neuePartie(start, zuege = [], ende = false) {
+  zustand.partie = { start, zuege };
+  zustand.markierungen = {};
+  zustand.analyse = null;
+  return geheZu(ende ? zuege.length : 0);
+}
+
+function zielFelder(von) {
+  if (!zustand.stellung) return [];
+  return [...new Set(zustand.stellung.zuege.filter((u) => u.startsWith(von)).map((u) => u.slice(2, 4)))];
+}
+
+async function spieleZug(uci) {
+  try {
+    const neu = await api("/api/zug", { fen: aktuelleFen(), uci });
+    const zuege = zustand.partie.zuege.slice(0, zustand.index);
+    const naechster = zustand.partie.zuege[zustand.index];
+    // Gleicher Zug wie in der geladenen Partie: einfach vorwärts gehen, Rest behalten.
+    if (naechster && naechster.uci === uci) return geheZu(zustand.index + 1);
+    zuege.push({ uci, san: neu.san, fen: neu.fen });
+    zustand.partie.zuege = zuege;
+    for (const k of Object.keys(zustand.markierungen)) if (Number(k) >= zustand.index) delete zustand.markierungen[k];
+    await geheZu(zuege.length);
+  } catch (e) {
+    zeigeFehler(e.message);
+  }
+}
+
+function versucheZug(von, nach) {
+  const passend = zustand.stellung.zuege.filter((u) => u.slice(0, 4) === von + nach);
+  zustand.auswahl = null;
+  if (!passend.length) { zeichneBrett(); return; }
+  if (passend.length === 1) { spieleZug(passend[0]); return; }
+  // Bauernumwandlung: Figur wählen lassen
+  const farbe = zustand.stellung.am_zug === "weiss" ? "w" : "b";
+  const fenster = $("#umwandlung");
+  fenster.firstElementChild.innerHTML = ["Q", "R", "B", "N"]
+    .map((f) => `<button data-figur="${f.toLowerCase()}"><img src="/figuren/${farbe}${f}.svg" alt="${f}" width="56" height="56"></button>`).join("");
+  fenster.classList.add("offen");
+  fenster.onclick = (e) => {
+    const knopf = e.target.closest("button");
+    fenster.classList.remove("offen");
+    if (knopf) spieleZug(von + nach + knopf.dataset.figur);
+    else zeichneBrett();
+  };
+  zeichneBrett();
+}
+
+/* ---------- Maus und Touch ---------- */
+let ziehen = null;
+$("#brett").addEventListener("contextmenu", (e) => e.preventDefault());
+$("#brett").addEventListener("pointerdown", (e) => {
+  const feld = e.target.closest(".feld");
+  if (!feld) return;
+  const name = feld.dataset.feld;
+  if (zustand.editor) { editorKlick(name, e.button === 2); return; }
+  if (e.button !== 0) return;
+  if (zustand.vorschau) beendeVorschau();
+  if (!zustand.stellung || zustand.stellung.status !== "ok") return;
+  if (zustand.auswahl && zielFelder(zustand.auswahl).includes(name)) { versucheZug(zustand.auswahl, name); return; }
+  const figur = fenZuFeldern(aktuelleFen())[name];
+  const eigen = figur && figur[0] === (zustand.stellung.am_zug === "weiss" ? "w" : "b");
+  zustand.auswahl = eigen ? name : null;
+  zeichneBrett();
+  if (!eigen) return;
+  const groesse = feld.getBoundingClientRect().width;
+  const bild = $("#schwebend");
+  bild.src = `/figuren/${figur}.svg`;
+  bild.style.width = bild.style.height = groesse + "px";
+  ziehen = { von: name, bild, gestartet: false, x: e.clientX, y: e.clientY };
+  $("#brett").setPointerCapture(e.pointerId);
+});
+$("#brett").addEventListener("pointermove", (e) => {
+  if (!ziehen) return;
+  if (!ziehen.gestartet && Math.hypot(e.clientX - ziehen.x, e.clientY - ziehen.y) > 4) {
+    ziehen.gestartet = true;
+    ziehen.bild.hidden = false;
+    const img = document.querySelector(`.feld[data-feld="${ziehen.von}"] img`);
+    if (img) img.classList.add("gezogen");
+  }
+  if (ziehen.gestartet) { ziehen.bild.style.left = e.clientX + "px"; ziehen.bild.style.top = e.clientY + "px"; }
+});
+$("#brett").addEventListener("pointerup", (e) => {
+  if (!ziehen) return;
+  const { von, gestartet, bild } = ziehen;
+  ziehen = null;
+  bild.hidden = true;
+  if (!gestartet) return;
+  const ziel = document.elementFromPoint(e.clientX, e.clientY)?.closest(".feld");
+  if (ziel && ziel.dataset.feld !== von && zielFelder(von).includes(ziel.dataset.feld)) versucheZug(von, ziel.dataset.feld);
+  else zeichneBrett();
+});
+$("#brett").addEventListener("pointercancel", () => { if (ziehen) { ziehen.bild.hidden = true; ziehen = null; zeichneBrett(); } });
+
+/* ---------- Editor ---------- */
+const PALETTE = ["wK", "wQ", "wR", "wB", "wN", "wP", "x", "bK", "bQ", "bR", "bB", "bN", "bP", ""];
+function oeffneEditor() {
+  const fen = aktuelleFen();
+  zustand.editor = { felder: fenZuFeldern(fen), figur: "wP" };
+  zustand.vorschau = null;
+  clearTimeout(analyseTimer);
+  if (analyseAbbruch) analyseAbbruch.abort();
+  $("#ergebnis").className = "karte";
+  $("#ergebnis").innerHTML = `<div class="titel">Stellung aufbauen</div><p class="klein">Figuren setzen, dann „Fertig – analysieren“.</p>`;
+  $("#listen").hidden = true;
+  zustand.auswahl = null;
+  const [, amZug, rochade] = fen.split(" ");
+  document.querySelector(`input[name=ed-zug][value=${amZug}]`).checked = true;
+  for (const r of "KQkq") $("#ed-" + r).checked = rochade.includes(r);
+  $("#editor").classList.add("offen");
+  $("#bearbeiten").classList.add("aktiv");
+  $("#ed-meldung").textContent = "";
+  zeichnePalette();
+  zeichneAlles();
+}
+function zeichnePalette() {
+  $("#palette").innerHTML = PALETTE.map((f) => {
+    if (f === "") return "<span></span>";
+    const gewaehlt = zustand.editor.figur === f ? " gewaehlt" : "";
+    if (f === "x") return `<button class="loeschen${gewaehlt}" data-figur="x" title="Figur entfernen">✕</button>`;
+    return `<button class="${gewaehlt}" data-figur="${f}" title="${f}"><img src="/figuren/${f}.svg" alt="${f}"></button>`;
+  }).join("");
+}
+$("#palette").addEventListener("click", (e) => {
+  const knopf = e.target.closest("button");
+  if (!knopf) return;
+  zustand.editor.figur = knopf.dataset.figur;
+  zeichnePalette();
+});
+function editorKlick(name, loeschen) {
+  const felder = zustand.editor.felder, figur = zustand.editor.figur;
+  if (loeschen || figur === "x" || felder[name] === figur) delete felder[name];
+  else {
+    if (figur[1] === "K") for (const [f, p] of Object.entries(felder)) if (p === figur) delete felder[f];
+    felder[name] = figur;
+  }
+  zeichneBrett();
+}
+$("#ed-leer").onclick = () => { zustand.editor.felder = {}; zeichneBrett(); };
+$("#ed-grund").onclick = () => { zustand.editor.felder = fenZuFeldern(START); for (const r of "KQkq") $("#ed-" + r).checked = true; document.querySelector("input[name=ed-zug][value=w]").checked = true; zeichneBrett(); };
+$("#ed-fertig").onclick = async () => {
+  const amZug = document.querySelector("input[name=ed-zug]:checked").value;
+  const rochade = [..."KQkq"].filter((r) => $("#ed-" + r).checked).join("");
+  try {
+    const s = await api("/api/stellung", { fen: felderZuFen(zustand.editor.felder, amZug, rochade) });
+    schliesseEditor();
+    await neuePartie(s.fen);
+  } catch (e) {
+    $("#ed-meldung").textContent = e.message;
+  }
+};
+function schliesseEditor() {
+  zustand.editor = null;
+  $("#editor").classList.remove("offen");
+  $("#bearbeiten").classList.remove("aktiv");
+}
+
+/* ---------- Analyse ---------- */
+let analyseTimer = null, analyseAbbruch = null;
+function autoAnalyse() {
+  if (!$("#auto").checked || zustand.scan) { if (!zustand.analyse || zustand.analyse.fen !== aktuelleFen()) zeigeLeer(); return; }
+  clearTimeout(analyseTimer);
+  analyseTimer = setTimeout(analysiere, 250);
+}
+
+async function analysiere() {
+  if (zustand.editor || !zustand.stellung) return;
+  const fen = aktuelleFen();
+  if (analyseAbbruch) analyseAbbruch.abort();
+  analyseAbbruch = new AbortController();
+  const karte = $("#ergebnis");
+  karte.classList.add("laeuft");
+  if (!zustand.analyse || zustand.analyse.fen !== fen) {
+    karte.innerHTML = `<div class="titel">Analysiere …</div><p class="klein">Stockfish rechnet alle Opfer durch (ca. ${Math.round(Number($("#zeit").value) * 2.5)} s).</p>`;
+    $("#listen").hidden = true;
+  }
+  try {
+    const ergebnis = await api("/api/analyse", { fen, zeit: Number($("#zeit").value), mutig: $("#mutig").checked }, analyseAbbruch.signal);
+    if (ergebnis.abgebrochen || fen !== aktuelleFen()) return;
+    zustand.analyse = ergebnis;
+    karte.classList.remove("laeuft");
+    zeigeErgebnis(ergebnis);
+    zeichneBrett();
+    zeichneEvalbar();
+  } catch (e) {
+    if (e.name === "AbortError") return;
+    karte.classList.remove("laeuft");
+    karte.innerHTML = `<div class="titel">Fehler</div><p class="meldung">${esc(e.message)}</p>`;
+  }
+}
+
+function zeigeLeer() {
+  $("#ergebnis").classList.remove("laeuft");
+  $("#ergebnis").innerHTML = `<div class="titel">Ergebnis</div><p class="klein">Automatische Analyse ist aus. Klicke auf „Analysieren“.</p>`;
+  $("#listen").hidden = true;
+}
+
+function zeigeErgebnis(a) {
+  const karte = $("#ergebnis");
+  karte.classList.remove("laeuft");
+  karte.className = "karte";
+  if (a.status !== "ok" || !a.empfehlung) {
+    karte.innerHTML = `<div class="titel">Ergebnis</div><p class="hinweis">${mitZuegen(a.hinweis)}</p>`;
+    $("#listen").hidden = true;
+    return;
+  }
+  const e = a.empfehlung, art = a.empfehlung_art;
+  karte.classList.add(art);
+  const amZug = a.am_zug === "weiss" ? "Weiß" : "Schwarz";
+  const variante = e.pv_san.map((san, i) => {
+    const nummer = variantenNummer(a.fen, i);
+    return `${nummer}<span class="vz${i === 0 ? " erster" : ""}" data-schritt="${i + 1}">${fig(san)}${i === 0 && art === "brillant" ? "!!" : ""}</span>`;
+  }).join(" ");
+  karte.innerHTML = `
+    <div class="titel">${esc(a.empfehlung_titel)} · ${amZug} am Zug</div>
+    <div class="empfehlung">
+      <div class="symbol">${SYMBOLE[art] || ""}</div>
+      <div>
+        <div class="zug-gross">${fig(e.san)}${art === "brillant" ? "!!" : art === "spekulativ" ? "!?" : ""}</div>
+        <div class="bewertung">Bewertung ${esc(e.bewertung)} · Gewinnchance ${Math.round(e.chance)} % · Tiefe ${e.tiefe}</div>
+      </div>
+    </div>
+    ${e.opfer ? `<span class="opfer">Opfer: ${esc(e.opfer)}</span>` : ""}
+    <p class="hinweis">${mitZuegen(a.hinweis)}</p>
+    <div class="titel" style="margin-bottom:6px">So setzt du ihn durch</div>
+    <div class="variante">${variante || "–"}</div>
+    <div id="vorschau-leiste"><button data-v="anfang">⏮</button><button data-v="zurueck">◀</button><button data-v="vor">▶</button><button data-v="ende">⏭</button><button data-v="uebernehmen">Bis hier spielen</button><button data-v="schliessen">✕ Vorschau beenden</button><span id="vorschau-text"></span></div>
+    <div class="knoepfe">
+      <button class="primaer" id="ausfuehren">Zug ausführen</button>
+      <button id="vorschau-start">Variante am Brett zeigen ▶</button>
+    </div>`;
+  $("#ausfuehren").onclick = () => spieleZug(e.uci);
+  $("#vorschau-start").onclick = () => starteVorschau(e, 1);
+  karte.querySelectorAll(".vz").forEach((el) => el.onclick = () => starteVorschau(e, Number(el.dataset.schritt)));
+  $("#vorschau-leiste").onclick = (ev) => {
+    const knopf = ev.target.closest("button");
+    if (knopf) vorschauAktion(knopf.dataset.v);
+  };
+  zeigeListen(a);
+}
+
+function variantenNummer(fen, i) {
+  const teile = fen.split(" ");
+  const schwarzBeginnt = teile[1] === "b";
+  const halbzug = i + (schwarzBeginnt ? 1 : 0);
+  const nummer = Number(teile[5] || 1) + Math.floor(halbzug / 2);
+  if (halbzug % 2 === 0) return `<span class="nr">${nummer}.</span>`;
+  return i === 0 ? `<span class="nr">${nummer}…</span>` : "";
+}
+
+function zeigeListen(a) {
+  const bereich = $("#listen");
+  const gruppen = [
+    ["Alle brillanten Züge", a.brillant],
+    ["Spekulative Opfer", a.spekulativ],
+    ["Weitere Opfer", a.weitere_opfer],
+    ["Engine: stärkste Züge", a.beste],
+  ];
+  let html = "";
+  for (const [titel, liste] of gruppen) {
+    if (!liste.length) continue;
+    html += `<div class="liste"><h3>${titel}</h3>`;
+    for (const z of liste) {
+      const tag = z.art_text ? `<span class="tag-${z.art}">${esc(z.art_text)}</span>` : "";
+      const info = [tag, z.opfer ? esc("Opfer: " + z.opfer) : "", z.art === "normal" ? fig(z.pv_san.slice(1, 5).join(" ")) : ""].filter(Boolean).join(" · ");
+      html += `<div class="zeile" data-uci="${z.uci}" data-art="${z.art}" title="${esc(ohneMarken(z.grund || z.variante))}">
+        <span class="z">${fig(z.san)}</span><span class="w">${esc(z.bewertung)}</span><span class="info">${info}</span>
+        <button data-spielen="${z.uci}">Ziehen</button></div>`;
+    }
+    html += "</div>";
+  }
+  bereich.innerHTML = html;
+  bereich.hidden = !html;
+  bereich.querySelectorAll(".zeile").forEach((zeile) => {
+    zeile.onmouseenter = () => { zustand.hover = { uci: zeile.dataset.uci, farbe: FARBEN[zeile.dataset.art] || (zeile.dataset.art === "unkorrekt" ? "#d9534f" : "#c8c4bc") }; zeichnePfeile(); };
+    zeile.onmouseleave = () => { zustand.hover = null; zeichnePfeile(); };
+  });
+  bereich.querySelectorAll("[data-spielen]").forEach((k) => k.onclick = () => { zustand.hover = null; spieleZug(k.dataset.spielen); });
+}
+
+/* ---------- Variante als Vorschau ---------- */
+function starteVorschau(zug, schritt) {
+  zustand.vorschau = { zug, schritt: Math.min(schritt, zug.pv_fens.length) };
+  zustand.auswahl = null;
+  $("#vorschau-leiste").classList.add("offen");
+  aktualisiereVorschau();
+}
+function aktualisiereVorschau() {
+  const v = zustand.vorschau;
+  document.querySelectorAll(".variante .vz").forEach((el) => el.classList.toggle("jetzt", Number(el.dataset.schritt) === v.schritt));
+  $("#vorschau-text").textContent = `Vorschau: Zug ${v.schritt} von ${v.zug.pv_fens.length}`;
+  zeichneBrett();
+}
+function vorschauAktion(aktion) {
+  const v = zustand.vorschau;
+  if (!v && aktion !== "schliessen") return;
+  if (aktion === "anfang") v.schritt = 0;
+  if (aktion === "zurueck") v.schritt = Math.max(0, v.schritt - 1);
+  if (aktion === "vor") v.schritt = Math.min(v.zug.pv_fens.length, v.schritt + 1);
+  if (aktion === "ende") v.schritt = v.zug.pv_fens.length;
+  if (aktion === "schliessen") return beendeVorschau();
+  if (aktion === "uebernehmen") {
+    const neu = v.zug.pv.slice(0, v.schritt).map((uci, i) => ({ uci, san: v.zug.pv_san[i], fen: v.zug.pv_fens[i] }));
+    if (!neu.length) return beendeVorschau();
+    zustand.partie.zuege = zustand.partie.zuege.slice(0, zustand.index).concat(neu);
+    for (const k of Object.keys(zustand.markierungen)) if (Number(k) >= zustand.index) delete zustand.markierungen[k];
+    return geheZu(zustand.partie.zuege.length);
+  }
+  aktualisiereVorschau();
+}
+function beendeVorschau() {
+  zustand.vorschau = null;
+  $("#vorschau-leiste")?.classList.remove("offen");
+  document.querySelectorAll(".variante .vz").forEach((el) => el.classList.remove("jetzt"));
+  zeichneBrett();
+}
+
+/* ---------- Partie durchsuchen ---------- */
+async function partieDurchsuchen() {
+  if (zustand.scan) { zustand.scan.abbrechen = true; return; }
+  const zuege = zustand.partie.zuege;
+  if (!zuege.length) { $("#scan-status").textContent = "Erst eine Partie laden oder Züge spielen."; return; }
+  zustand.scan = { abbrechen: false };
+  zustand.markierungen = {};
+  $("#scan").textContent = "Abbrechen";
+  if (analyseAbbruch) analyseAbbruch.abort();
+  const zeit = Number($("#scan-zeit").value);
+  let brillant = 0, verpasst = 0;
+  for (let i = 0; i < zuege.length && !zustand.scan.abbrechen; i++) {
+    $("#scan-status").textContent = `Stellung ${i + 1} von ${zuege.length} …`;
+    const fen = i === 0 ? zustand.partie.start : zuege[i - 1].fen;
+    let a;
+    try {
+      a = await api("/api/analyse", { fen, zeit, mutig: false });
+    } catch (e) {
+      $("#scan-status").textContent = e.message;
+      break;
+    }
+    if (a.abgebrochen) { i--; continue; }
+    const gespielt = zuege[i].uci;
+    if (a.brillant.some((b) => b.uci === gespielt)) { zustand.markierungen[i] = { art: "brillant" }; brillant++; }
+    else if (a.brillant.length) { zustand.markierungen[i] = { art: "verpasst", tipp: `Brillant wäre gewesen: ${a.brillant[0].san}!! (${a.brillant[0].bewertung})` }; verpasst++; }
+    zeichneZugliste();
+  }
+  const abgebrochen = zustand.scan.abbrechen;
+  zustand.scan = null;
+  $("#scan").textContent = "Partie durchsuchen";
+  $("#scan-status").textContent = `${abgebrochen ? "Abgebrochen. " : "Fertig: "}${brillant} brillant gespielt, ${verpasst} brillante Chance${verpasst === 1 ? "" : "n"} verpasst.`;
+  autoAnalyse();
+}
+
+/* ---------- Knöpfe ---------- */
+$("#zurueck").onclick = () => geheZu(zustand.index - 1);
+$("#vor").onclick = () => geheZu(zustand.index + 1);
+$("#drehen").onclick = () => { zustand.gedreht = !zustand.gedreht; localStorage.setItem("gedreht", zustand.gedreht ? "1" : "0"); zeichneBrett(); zeichneEvalbar(); };
+$("#neu").onclick = () => { schliesseEditor(); neuePartie(START); };
+$("#bearbeiten").onclick = () => { if (zustand.editor) { schliesseEditor(); zeichneAlles(); } else oeffneEditor(); };
+$("#analysieren").onclick = () => { zustand.analyse = null; analysiere(); };
+$("#scan").onclick = partieDurchsuchen;
+$("#zugliste").addEventListener("click", (e) => {
+  const z = e.target.closest("[data-index]");
+  if (!z || zustand.editor) return;
+  geheZu(Number(z.dataset.index));
+});
+for (const id of ["zeit", "mutig"]) $("#" + id).addEventListener("change", () => { localStorage.setItem(id, id === "mutig" ? ($("#mutig").checked ? "1" : "0") : $("#zeit").value); zustand.analyse = null; autoAnalyse(); });
+$("#auto").addEventListener("change", () => autoAnalyse());
+$("#fen-laden").onclick = async () => {
+  $("#laden-meldung").textContent = "";
+  try {
+    const s = await api("/api/stellung", { fen: $("#fen").value });
+    schliesseEditor();
+    await neuePartie(s.fen);
+  } catch (e) { $("#laden-meldung").textContent = e.message; }
+};
+$("#fen-kopieren").onclick = async () => {
+  $("#fen").value = aktuelleFen();
+  try { await navigator.clipboard.writeText(aktuelleFen()); $("#laden-meldung").textContent = ""; } catch { $("#fen").select(); }
+};
+$("#pgn-laden").onclick = async () => {
+  $("#laden-meldung").textContent = "";
+  try {
+    const p = await api("/api/pgn", { pgn: $("#pgn").value });
+    schliesseEditor();
+    await neuePartie(p.start, p.zuege, false);
+    $("#scan-status").textContent = `${p.titel ? p.titel + ": " : ""}${p.zuege.length} Halbzüge geladen. Mit ▶ durchgehen oder „Partie durchsuchen“.`;
+  } catch (e) { $("#laden-meldung").textContent = e.message; }
+};
+document.addEventListener("keydown", (e) => {
+  if (e.target.matches("input, textarea, select") || zustand.editor) return;
+  if (zustand.vorschau && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { vorschauAktion(e.key === "ArrowLeft" ? "zurueck" : "vor"); e.preventDefault(); return; }
+  if (e.key === "ArrowLeft") { geheZu(zustand.index - 1); e.preventDefault(); }
+  if (e.key === "ArrowRight") { geheZu(zustand.index + 1); e.preventDefault(); }
+  if (e.key === "Escape" && zustand.vorschau) beendeVorschau();
+});
+function zeigeFehler(text) {
+  const banner = $("#fehlerbanner");
+  banner.textContent = text;
+  banner.hidden = false;
+  clearTimeout(zeigeFehler.timer);
+  zeigeFehler.timer = setTimeout(() => (banner.hidden = true), 6000);
+}
+
+/* ---------- Start ---------- */
+(async () => {
+  if (localStorage.getItem("zeit")) $("#zeit").value = localStorage.getItem("zeit");
+  $("#mutig").checked = localStorage.getItem("mutig") === "1";
+  try {
+    const s = await api("/api/status");
+    $("#engine").textContent = s.bereit ? `Engine: ${s.engine}` : "Engine nicht bereit";
+    if (!s.bereit) { $("#fehlerbanner").textContent = s.fehler; $("#fehlerbanner").hidden = false; }
+  } catch { $("#engine").textContent = "Server nicht erreichbar"; }
+  // Stellung direkt über die Adresse öffnen: http://127.0.0.1:8765/?fen=...
+  let start = START;
+  const ausAdresse = new URLSearchParams(location.search).get("fen");
+  if (ausAdresse) {
+    try { start = (await api("/api/stellung", { fen: ausAdresse })).fen; } catch (e) { zeigeFehler(e.message); }
+  }
+  await neuePartie(start);
+})();
+</script>
+</body>
+</html>

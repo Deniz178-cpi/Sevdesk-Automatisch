@@ -67,3 +67,7 @@ Aufbau:
 - `app/extractor.py`: Diktat → Rechnungsdaten (Ollama oder Claude)
 - `app/sevdesk.py`: sevDesk-API: Kontakte, Einheiten, Rechnungsentwurf
 - `app/static/`: Oberfläche mit Spracheingabe, Vorschau und Login
+
+## Weiteres Projekt: Brillanz-Finder (Schach)
+
+Im Ordner [`schach/`](schach/README.md) liegt ein eigenständiges Schachprogramm, das in einer Stellung gezielt nach brillanten Zügen (Opfern, die funktionieren) sucht. Start unter Windows: `schach\start.bat`.
