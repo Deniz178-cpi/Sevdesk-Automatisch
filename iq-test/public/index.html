@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IQ-Test</title>
+<meta name="description" content="Intelligenztest mit sechs Aufgabenbereichen: logisches Schlussfolgern, Sprache, Arbeitsgedächtnis, Zahlenreihen, räumliches Denken und Verarbeitungsgeschwindigkeit.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="bar"><div class="wrap">
+  <a class="brand" href="/"><i></i><span id="brand">IQ-Test</span></a>
+  <span class="sp"></span>
+  <span id="who" class="small"></span>
+</div></header>
+
+<main id="app">
+  <section id="v-start">
+    <div class="wrap hero">
+      <div>
+        <h1 id="title">IQ-Test</h1>
+        <p class="lead">Sechs Aufgabenbereiche, aufgebaut wie ein psychologischer Intelligenztest: Muster erkennen, Sprache, Arbeitsgedächtnis, Zahlen, räumliches Denken und Tempo. Dauer etwa 35 bis 45 Minuten.</p>
+        <div id="resume" class="card resume" hidden>
+          <h3>Du hast einen Test angefangen</h3>
+          <p class="small muted" id="resume-text">Du kannst dort weitermachen, wo du aufgehört hast.</p>
+          <div class="actions" style="margin-top:8px">
+            <button class="btn" id="resume-btn" type="button">Weitermachen</button>
+            <button class="btn ghost" id="resume-new" type="button">Neu anfangen</button>
+          </div>
+        </div>
+        <form id="startform" class="card" novalidate>
+          <div class="cols" style="gap:16px">
+            <div class="field"><label for="name">Name oder Spitzname</label><input id="name" autocomplete="nickname" maxlength="40" required></div>
+            <div class="field"><label for="age">Alter</label><input id="age" type="number" inputmode="numeric" min="10" max="100" required></div>
+          </div>
+          <div class="field" id="code-field" hidden><label for="code">Zugangscode</label><input id="code" autocomplete="off" maxlength="40"></div>
+          <label class="check"><input type="checkbox" id="consent" required><span>Ich bin einverstanden, dass meine Antworten gespeichert werden und die Testleitung sie (auch live) sehen kann.</span></label>
+          <p class="err" id="start-err" role="alert"></p>
+          <div class="actions" style="margin-top:6px"><button class="btn" type="submit" id="start-btn">Test starten</button><span class="small muted">Ohne Pause durchführen</span></div>
+        </form>
+      </div>
+      <figure class="hero-pic" style="margin:0">
+        <div class="matrix" id="hero-matrix" style="max-width:none" aria-label="Beispiel einer Matrizen-Aufgabe"></div>
+        <figcaption>Beispiel aus dem Abschnitt Matrizen: Welches Feld ergänzt das Muster?</figcaption>
+      </figure>
+    </div>
+    <div class="band">
+      <div class="wrap cols">
+        <div>
+          <h2>Die sechs Abschnitte</h2>
+          <ol class="steps" id="steps"></ol>
+        </div>
+        <div>
+          <h2>Damit das Ergebnis stimmt</h2>
+          <ul class="rules">
+            <li>Ruhiger Ort, ohne Ablenkung. Am besten am Computer oder Tablet.</li>
+            <li>Kein Taschenrechner, kein Papier, keine Hilfe von anderen.</li>
+            <li>Bleib im Tab: Wechsel werden protokolliert.</li>
+            <li>Die meisten Abschnitte haben ein Zeitlimit. Raten ist erlaubt, eine Aufgabe zu überspringen zählt als falsch.</li>
+            <li>Vor jedem Abschnitt gibt es eine Übungsaufgabe mit Rückmeldung.</li>
+          </ul>
+          <p class="small muted" style="margin-top:14px">Das Ergebnis ist eine wissenschaftlich begründete Schätzung (Item-Response-Theorie) mit Konfidenzintervall. Eine Diagnose durch Psychologinnen oder Psychologen mit einem normierten Verfahren ersetzt es nicht.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="v-test" hidden>
+    <div class="testhead"><div class="wrap">
+      <div class="row">
+        <strong id="t-name"></strong>
+        <span class="muted" id="t-pos"></span>
+        <span class="sp"></span>
+        <span class="timer" id="t-time"></span>
+      </div>
+      <div class="track"><i id="t-bar" style="width:100%"></i></div>
+    </div></div>
+    <div class="wrap stage" id="stage"></div>
+  </section>
+</main>
+<div class="net" id="net" hidden>Verbindung wird wiederhergestellt …</div>
+<script src="/test.js"></script>
+</body>
+</html>
