@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Testleitung · IQ-Test</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<style>
+.tabs{display:flex;gap:4px;flex-wrap:wrap}
+.tabs a{color:inherit;text-decoration:none;padding:8px 12px;border-radius:999px;font-size:15px;opacity:.75}
+.tabs a.on{background:var(--bg);color:var(--ink);opacity:1}
+.conn{display:flex;align-items:center;gap:6px;font-size:14px}
+.conn i{width:9px;height:9px;border-radius:50%;background:var(--mid)}
+.conn.on i{background:#3fbf74}
+.page{padding-block:24px 60px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:2px;background:var(--line);border-radius:var(--r);overflow:hidden;margin-bottom:22px}
+.kpis div{background:var(--panel);padding:16px 18px}
+.kpis b{display:block;font-size:clamp(30px,4vw,44px);font-weight:600;line-height:1.05;font-variant-numeric:tabular-nums}
+.kpis b.acc{color:var(--acc)}
+.live{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,360px);gap:22px;align-items:start}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:14px}
+.sc{background:var(--panel);border-radius:var(--r);padding:16px;border:2px solid transparent}
+.sc.away{border-color:var(--warn)}
+.sc.flash{animation:fl .9s ease}
+@keyframes fl{from{box-shadow:0 0 0 4px var(--acc)}to{box-shadow:0 0 0 0 transparent}}
+.sc h3{margin:0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sc .meta{font-size:13px;color:var(--mut)}
+.badge{display:inline-block;font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;background:var(--line);color:var(--ink)}
+.badge.on{background:color-mix(in srgb,var(--ok) 22%,transparent);color:var(--ok)}
+.badge.warn{background:color-mix(in srgb,var(--warn) 22%,transparent);color:var(--warn)}
+.badge.done{background:var(--acc);color:#fff}
+.where{margin:10px 0 8px;font-size:15px}
+.where b{font-weight:600}
+.dots{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0}
+.dots i{width:16px;height:16px;border-radius:4px;background:var(--line)}
+.dots i.ok{background:var(--ok)}
+.dots i.bad{background:var(--bad)}
+.dots i.cur{outline:2px solid var(--acc);outline-offset:1px;background:var(--paper)}
+.secbar{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;margin:6px 0}
+.secbar span{height:6px;border-radius:3px;background:var(--line)}
+.secbar span.d{background:var(--ink)}
+.secbar span.c{background:var(--acc)}
+.counts{display:flex;gap:14px;flex-wrap:wrap;font-size:14px}
+.counts .ok{color:var(--ok);font-weight:600}.counts .bad{color:var(--bad);font-weight:600}.counts .warn{color:var(--warn);font-weight:600}
+.feed{background:var(--panel);border-radius:var(--r);padding:14px 16px;max-height:calc(100vh - 140px);overflow:auto;position:sticky;top:72px}
+.feed ol{list-style:none;margin:0;padding:0}
+.feed li{display:grid;grid-template-columns:64px minmax(0,1fr);gap:8px;padding:7px 0;border-top:1px solid var(--line);font-size:14px}
+.feed time{color:var(--mut);font-variant-numeric:tabular-nums}
+.feed .ok{border-left:3px solid var(--ok);padding-left:6px}
+.feed .bad{border-left:3px solid var(--bad);padding-left:6px}
+.feed .warn{border-left:3px solid var(--warn);padding-left:6px}
+.feed .acc{border-left:3px solid var(--acc);padding-left:6px}
+.empty{padding:28px;text-align:center;color:var(--mut);background:var(--panel);border-radius:var(--r)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;font-size:13px;color:var(--mut)}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+tbody tr.click{cursor:pointer}
+tbody tr.click:hover{background:var(--panel)}
+.tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+.tools input{max-width:260px}
+.hist{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:6px;align-items:end;height:140px;margin:10px 0 4px}
+.hist div{background:var(--ink);border-radius:4px 4px 0 0;position:relative;min-height:2px}
+.hist div span{position:absolute;top:-20px;left:0;right:0;text-align:center;font-size:12px;color:var(--mut)}
+.hist div.mid{background:var(--acc)}
+.histl{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:6px;font-size:12px;color:var(--mut);text-align:center}
+.drawer{position:fixed;inset:0;z-index:20;background:color-mix(in srgb,#000 45%,transparent);display:flex;justify-content:flex-end}
+.drawer>div{background:var(--bg);width:min(100%,860px);height:100%;overflow:auto;padding:22px clamp(16px,3vw,32px) 60px}
+.drawer .top{display:flex;gap:12px;align-items:flex-start}
+.drawer .top .sp{flex:1}
+.ok-t{color:var(--ok);font-weight:600}.bad-t{color:var(--bad);font-weight:600}
+.pv{background:var(--panel);border-radius:var(--r);padding:16px;margin:10px 0 18px}
+.pv .opt.sol{border-color:var(--ok);box-shadow:0 0 0 2px var(--ok)}
+.pv .opt.pick{border-color:var(--bad)}
+.pv .opt.pick.sol{border-color:var(--ok)}
+.pv .choice{cursor:default}
+.pv .choice.sol{border-color:var(--ok)}
+.pv .choice.pick{border-color:var(--bad)}
+.pv .matrix{max-width:300px}
+.pv .mxwrap{grid-template-columns:minmax(0,300px) minmax(0,1fr)}
+.set{display:grid;gap:18px;max-width:720px}
+.toggle{display:flex;gap:12px;align-items:center;font-weight:500}
+.toggle input{width:22px;height:22px;accent-color:var(--acc)}
+.link{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.link code{background:var(--paper);padding:10px 14px;border-radius:8px;font-size:16px;flex:1 1 260px}
+@media(max-width:980px){.live{grid-template-columns:minmax(0,1fr)}.feed{position:static;max-height:420px}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+</style>
+</head>
+<body>
+<header class="bar"><div class="wrap">
+  <a class="brand" href="/admin"><i></i>Testleitung</a>
+  <nav class="tabs" id="tabs" hidden>
+    <a href="#live" data-tab="live">Live</a>
+    <a href="#ergebnisse" data-tab="ergebnisse">Ergebnisse</a>
+    <a href="#aufgaben" data-tab="aufgaben">Aufgaben</a>
+    <a href="#einstellungen" data-tab="einstellungen">Einstellungen</a>
+  </nav>
+  <span class="sp"></span>
+  <span class="conn" id="conn" hidden><i></i><span>verbinde …</span></span>
+  <button class="btn ghost sm" id="logout" type="button" hidden style="color:inherit">Abmelden</button>
+</div></header>
+
+<main>
+  <section id="login" class="wrap page" hidden>
+    <form class="card" id="loginform" style="max-width:460px;margin:6vh auto 0" novalidate>
+      <h1 id="login-h" style="font-size:34px">Anmelden</h1>
+      <p class="muted" id="login-p">Melde dich mit deinem Admin-Passwort an.</p>
+      <div class="field"><label for="pw">Passwort</label><input id="pw" type="password" autocomplete="current-password" required></div>
+      <div class="field" id="pw2-field" hidden><label for="pw2">Passwort wiederholen</label><input id="pw2" type="password" autocomplete="new-password"></div>
+      <p class="err" id="login-err" role="alert"></p>
+      <button class="btn" type="submit" id="login-btn">Anmelden</button>
+    </form>
+  </section>
+
+  <section id="app" hidden>
+    <div id="p-live" class="wrap page">
+      <div class="kpis" id="kpis"></div>
+      <div class="live">
+        <div>
+          <h2>Gerade im Test</h2>
+          <div class="cards" id="cards"></div>
+        </div>
+        <aside class="feed" aria-label="Ereignisse">
+          <h3>Ereignisse live</h3>
+          <ol id="feed"></ol>
+        </aside>
+      </div>
+    </div>
+
+    <div id="p-ergebnisse" class="wrap page" hidden>
+      <h2>Ergebnisse</h2>
+      <div class="card" style="margin-bottom:20px">
+        <div class="tools" style="margin:0"><h3 style="margin:0">Verteilung der IQ-Werte</h3><span class="muted small" id="hist-meta"></span></div>
+        <div class="hist" id="hist"></div>
+        <div class="histl"><span>&lt;65</span><span>65–74</span><span>75–84</span><span>85–94</span><span>95–104</span><span>105–114</span><span>115–124</span><span>125–134</span><span>≥135</span></div>
+      </div>
+      <div class="tools">
+        <input id="q" placeholder="Name suchen" aria-label="Name suchen">
+        <span class="sp" style="flex:1"></span>
+        <button class="btn ghost sm" type="button" data-csv="results">Ergebnisse als CSV</button>
+        <button class="btn ghost sm" type="button" data-csv="answers">Alle Antworten als CSV</button>
+      </div>
+      <div class="scroll"><table class="stack" id="results"><thead><tr><th>Name</th><th class="num">Alter</th><th>Gestartet</th><th>Status</th><th class="num">Dauer</th><th class="num">IQ</th><th>95-%-Bereich</th><th class="num">Tab weg</th></tr></thead><tbody></tbody></table></div>
+    </div>
+
+    <div id="p-aufgaben" class="wrap page" hidden>
+      <h2>Aufgabenanalyse</h2>
+      <p class="muted">Kennwerte aus allen bisherigen Antworten. <b>Lösungsquote</b>: Anteil richtiger Antworten. <b>Trennschärfe</b> (r<sub>it</sub>): Wie gut die Aufgabe Stärkere von Schwächeren trennt, ab 0,30 gut. <b>Reliabilität</b> (KR-20): Messgenauigkeit des Abschnitts, ab 0,70 gut. Trennschärfe und Reliabilität erscheinen ab 5 abgeschlossenen Tests. Klick auf eine Aufgabe zeigt sie mit Lösung.</p>
+      <div id="analysis"></div>
+    </div>
+
+    <div id="p-einstellungen" class="wrap page" hidden>
+      <div class="set">
+        <div class="card">
+          <h3>Link für Teilnehmende</h3>
+          <p class="muted small">Diesen Link verschickst du. Den Admin-Bereich erreichst du über /admin.</p>
+          <div class="link"><code id="plink"></code><button class="btn sm" type="button" id="copylink">Kopieren</button></div>
+        </div>
+        <form class="card" id="setform">
+          <h3>Test</h3>
+          <div class="field"><label for="s-title">Titel</label><input id="s-title" maxlength="60"></div>
+          <label class="toggle"><input type="checkbox" id="s-open"> Test ist geöffnet (neue Personen können starten)</label>
+          <label class="toggle" style="margin-top:10px"><input type="checkbox" id="s-show"> Ergebnis direkt nach dem Test anzeigen</label>
+          <div class="field" style="margin-top:14px"><label for="s-code">Zugangscode (leer = ohne Code)</label><input id="s-code" maxlength="40" autocomplete="off"></div>
+          <div class="actions" style="margin-top:4px"><button class="btn" type="submit">Speichern</button><span class="small muted" id="set-msg" role="status"></span></div>
+        </form>
+        <form class="card" id="pwform">
+          <h3>Admin-Passwort ändern</h3>
+          <p class="small muted" id="pw-note">Alle anderen angemeldeten Geräte werden dabei abgemeldet.</p>
+          <div class="cols" style="gap:14px">
+            <div class="field"><label for="np1">Neues Passwort</label><input id="np1" type="password" autocomplete="new-password"></div>
+            <div class="field"><label for="np2">Wiederholen</label><input id="np2" type="password" autocomplete="new-password"></div>
+          </div>
+          <div class="actions" style="margin-top:0"><button class="btn" type="submit">Passwort ändern</button><span class="small muted" id="pw-msg" role="status"></span></div>
+        </form>
+        <div class="card">
+          <h3>Alle Daten löschen</h3>
+          <p class="small muted">Löscht alle Teilnehmenden, Antworten und Ereignisse endgültig. Einstellungen und Passwort bleiben.</p>
+          <div class="ansrow"><input id="wipe-in" placeholder="Zum Bestätigen LÖSCHEN eintippen" autocomplete="off" aria-label="Bestätigung"><button class="btn" type="button" id="wipe" style="background:var(--bad)">Alles löschen</button></div>
+          <p class="small" id="wipe-msg" role="status"></p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="drawer" id="drawer" hidden><div id="dbody" role="dialog" aria-modal="true" aria-label="Details"></div></div>
+<script src="/admin.js"></script>
+</body>
+</html>
