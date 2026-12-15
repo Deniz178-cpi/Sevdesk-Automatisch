@@ -30,11 +30,15 @@ Das Programm findet das Brett im Bild, erkennt alle Figuren und analysiert sofor
 
 Ist sich das Programm bei einem Feld nicht sicher (z. B. unter einem eingezeichneten Pfeil), öffnet es den Editor und markiert das Feld gelb. Dort lässt sich alles mit einem Klick korrigieren. Mit dem Vorschaubild daneben lässt sich vergleichen.
 
-### Figurenstile anlernen (z. B. Chess.com)
+Die Erkennung kennt die Schachregeln: Jede Seite hat genau einen König, Bauern stehen nie auf der ersten oder achten Reihe, und es gibt höchstens 8 Bauern je Seite. Passt das Bild nicht dazu, nimmt sie die nächstähnliche Figur und markiert das Feld zur Kontrolle.
 
-Eingebaut ist der Standard-Figurenstil von Lichess. Jede Seite und jeder Figurenstil sieht etwas anders aus. Damit die Erkennung auch dort zuverlässig klappt, **einmal einen Screenshot der Grundstellung** von der Seite einfügen (eine neue Partie, noch kein Zug gemacht). Das Programm merkt, dass der Stil unbekannt ist, lernt ihn daraus automatisch und speichert ihn als „Stil 1“, „Stil 2“ usw. im Ordner `daten/`. Danach werden Screenshots in diesem Stil sicher erkannt. Unter „Figurenstile“ lassen sich angelernte Stile wieder löschen.
+### Figurenstile
 
-Grenzen: Das Brett muss gerade und vollständig im Bild sein. Fotos eines echten Bretts (schräg, mit Schatten) werden nicht erkannt. Rochade- und En-passant-Rechte lassen sich aus einem Bild nicht ablesen: Rochade wird erlaubt, wenn König und Turm auf ihren Startfeldern stehen.
+- **Lichess:** Der Standard-Figurenstil ist eingebaut.
+- **Chess.com:** Beim ersten Start lädt das Programm alle 29 Figurenstile von Chess.com (z. B. „Neo“, den Standard, sowie Klassisch, Holz, Glas, …) in den Ordner `daten/figuren/` (ca. 2 MB, nur für die Erkennung auf diesem Rechner). Welcher Stil auf dem Screenshot zu sehen ist, erkennt das Programm selbst.
+- **Andere Seiten oder Stile:** **einmal einen Screenshot der Grundstellung** einfügen (neue Partie, noch kein Zug gemacht). Das Programm merkt, dass der Stil unbekannt ist, lernt ihn automatisch und speichert ihn als „Stil 1“, „Stil 2“ usw. in `daten/figurensaetze/`. Unter „Figurenstile“ lassen sich angelernte Stile wieder löschen.
+
+Grenzen: Das Brett muss gerade und vollständig im Bild sein. Bei den 3D-Figurensätzen von Chess.com ist die Erkennung unsicherer, unsichere Felder werden dann zur Kontrolle markiert. Fotos eines echten Bretts (schräg, mit Schatten) werden nicht erkannt. Rochade- und En-passant-Rechte lassen sich aus einem Bild nicht ablesen: Rochade wird erlaubt, wenn König und Turm auf ihren Startfeldern stehen.
 
 ## Wann ist ein Zug brillant?
 

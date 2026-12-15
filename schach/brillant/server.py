@@ -64,6 +64,8 @@ async def lebenszyklus(_app: FastAPI):
             zustand.fehler = f"Stockfish ließ sich nicht starten: {fehler}"
     else:
         zustand.fehler = "Stockfish wurde nicht gefunden. Bitte start.bat erneut ausführen oder STOCKFISH_PATH setzen."
+    # Figurenvorlagen im Hintergrund vorbereiten, damit der erste Screenshot nicht warten muss.
+    threading.Thread(target=figurensaetze, daemon=True).start()
     yield
     if zustand.analysator:
         zustand.analysator.schliessen()
@@ -277,6 +279,7 @@ def erkennen(anfrage: BildAnfrage) -> dict:
         "gelernt": gelernt,
         "grundstellung": ergebnis.grundstellung,
         "fehler": fehler,
+        "rochade": _rochade_text(fen),
         "sicher": ergebnis.stil_bekannt and not ergebnis.unsicher and am_zug is not None and fehler is None,
     }
 
@@ -284,6 +287,12 @@ def erkennen(anfrage: BildAnfrage) -> dict:
 @app.get("/api/figurensaetze")
 def figurensaetze_liste() -> list[dict]:
     return [{"name": s.name, "eingebaut": s.eingebaut, "vorlagen": len(s.vorlagen)} for s in figurensaetze()]
+
+
+def _rochade_text(fen: str) -> str:
+    rechte = fen.split()[2]
+    namen = {"K": "Weiß 0-0", "Q": "Weiß 0-0-0", "k": "Schwarz 0-0", "q": "Schwarz 0-0-0"}
+    return ", ".join(namen[r] for r in rechte if r in namen) or "keine"
 
 
 @app.post("/api/figurensatz")

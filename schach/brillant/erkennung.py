@@ -32,7 +32,12 @@ STIL_UNSICHER = 0.05  # mittlerer Abstand, ab dem der Figurenstil vermutlich unb
 STIL_LERNEN = 0.035  # Grundstellung mit schlechterer Übereinstimmung wird als neuer Stil gelernt
 
 EINGEBAUT = Path(__file__).parent / "figurensaetze"
-EIGENE = Path(__file__).resolve().parent.parent / "daten" / "figurensaetze"
+DATEN = Path(__file__).resolve().parent.parent / "daten"
+EIGENE = DATEN / "figurensaetze"  # angelernte Stile (Screenshot der Grundstellung)
+FIGUREN = DATEN / "figuren"  # heruntergeladene Figurenbilder, je Stil ein Ordner mit wp.png ... bk.png
+GEWICHT = np.array([1.0, 1.4, 1.4], dtype=np.float32)
+QUELLEN = {"chesscom": "Chess.com"}
+MERKMAL_VERSION = 3  # erhöhen, wenn sich merkmal() ändert: gespeicherte Vorlagen werden dann neu berechnet
 
 
 class ErkennungsFehler(Exception):
@@ -285,22 +290,37 @@ def _quadratisch(feld: np.ndarray, y0: int, y1: int, x0: int, x1: int) -> np.nda
     return np.asarray(Image.fromarray(quadrat).resize((FORM, FORM), Image.BILINEAR))
 
 
-def merkmal(feld_rgb: np.ndarray) -> Merkmal | None:
-    """Beschreibt die Figur auf einem Feld (N×N×3, Werte 0..1). None = leeres Feld."""
+def merkmal(feld_rgb: np.ndarray, zweifel: list | None = None) -> Merkmal | None:
+    """Beschreibt die Figur auf einem Feld (N×N×3, Werte 0..1). None = leeres Feld.
+
+    Wird `zweifel` übergeben und ist das Feld zwar leer, aber auffällig (z. B. ein Pfeil oder
+    eine nicht erkannte Figur), wird True angehängt.
+    """
     rand = np.concatenate([
         feld_rgb[1:3].reshape(-1, 3), feld_rgb[-3:-1].reshape(-1, 3),
         feld_rgb[:, 1:3].reshape(-1, 3), feld_rgb[:, -3:-1].reshape(-1, 3),
     ])
     hintergrund = np.median(rand, axis=0)
+    # Bei gemaserten Brettern (Holz, Marmor) schwankt schon der leere Feldrand: dann strenger sein.
+    rauschen = float(np.median(np.linalg.norm(rand - hintergrund, axis=1)))
     abstand = np.linalg.norm(feld_rgb - hintergrund, axis=2)
-    vorne = abstand > 0.13
-    # Deutlich farbiger als das Feld: Pfeile oder Markierungen, keine Figuren (die sind weiß,
-    # schwarz oder grau). Kanten zwischen Figur und Feld sind nie farbiger als das Feld selbst.
+    vorne = abstand > max(0.13, 0.10 + 3.5 * rauschen)
+    vorne[:2], vorne[-2:], vorne[:, :2], vorne[:, -2:] = False, False, False, False
+    if zweifel is not None and vorne.mean() > 0.08:
+        zweifel.append(True)  # wird zurückgenommen, falls doch eine Figur erkannt wird
+    # Eingezeichnete Pfeile: deutlich farbiger als das Feld und quer über das Feld bis an den Rand.
+    # Farbige Figuren (z. B. Holz- oder Neon-Sätze) berühren den Rand nicht und bleiben erhalten.
     hellste = feld_rgb.max(axis=2)
     saettigung = (hellste - feld_rgb.min(axis=2)) / (hellste + 1e-6)
     feld_saettigung = (hintergrund.max() - hintergrund.min()) / (hintergrund.max() + 1e-6)
-    vorne &= ~((saettigung > feld_saettigung + 0.25) & (hellste > 0.3))
-    vorne[:2], vorne[-2:], vorne[:, :2], vorne[:, -2:] = False, False, False, False
+    bunt = vorne & (saettigung > feld_saettigung + 0.25) & (hellste > 0.3)
+    if bunt.any():
+        for teil in _komponenten(bunt):
+            seiten = [teil[2:4].any(), teil[-4:-2].any(), teil[:, 2:4].any(), teil[:, -4:-2].any()]
+            # Pfeile laufen über das Feld (mindestens zwei Ränder) oder kommen von oben;
+            # Figuren stehen auf dem Feld und berühren höchstens den unteren Rand.
+            if sum(seiten) >= 2 or seiten[0]:
+                vorne &= ~teil
     if vorne.sum() < 0.04 * N * N:
         return None
     teile = _komponenten(vorne)
@@ -332,12 +352,15 @@ def merkmal(feld_rgb: np.ndarray) -> Merkmal | None:
 
 
 def abstand(a: Merkmal, b: Merkmal) -> float:
-    form = float(np.mean((a.form - b.form) ** 2 * np.array([1.0, 1.4, 1.4])))
+    form = float(np.mean((a.form - b.form) ** 2 * GEWICHT))
     return form + 1.5 * ((a.hoehe - b.hoehe) ** 2 + (a.breite - b.breite) ** 2)
 
 
-def felder(bild: Image.Image, brett: Brett) -> list[list[Merkmal | None]]:
-    """Merkmale aller 64 Felder, Zeile 0 = oben im Bild."""
+def felder(bild: Image.Image, brett: Brett, zweifelhaft: set | None = None) -> list[list[Merkmal | None]]:
+    """Merkmale aller 64 Felder, Zeile 0 = oben im Bild.
+
+    In `zweifelhaft` landen leere Felder, auf denen trotzdem etwas zu sehen ist.
+    """
     ergebnis = []
     for r in range(8):
         zeile = []
@@ -349,7 +372,11 @@ def felder(bild: Image.Image, brett: Brett) -> list[list[Merkmal | None]]:
                 min(bild.width, brett.x + (c + 1) * brett.feld - rand), min(bild.height, brett.y + (r + 1) * brett.feld - rand),
             )
             stueck = bild.resize((N, N), Image.BILINEAR, box=box)
-            zeile.append(merkmal(np.asarray(stueck, dtype=np.float32) / 255))
+            zweifel: list = []
+            m = merkmal(np.asarray(stueck, dtype=np.float32) / 255, zweifel)
+            if m is None and zweifel and zweifelhaft is not None:
+                zweifelhaft.add((r, c))
+            zeile.append(m)
         ergebnis.append(zeile)
     return ergebnis
 
@@ -362,6 +389,94 @@ class Figurensatz:
     name: str
     eingebaut: bool
     vorlagen: list[tuple[str, Merkmal]] = field(default_factory=list)
+    _matrix: tuple | None = field(default=None, repr=False)
+
+    def abstaende(self, m: Merkmal) -> dict[str, float]:
+        """Kleinster Abstand von `m` zu jeder Figurenart dieses Satzes."""
+        if self._matrix is None or len(self._matrix[0]) != len(self.vorlagen):
+            symbole = np.array([s for s, _ in self.vorlagen])
+            formen = np.stack([v.form.ravel() for _, v in self.vorlagen])
+            masse = np.array([[v.hoehe, v.breite] for _, v in self.vorlagen], dtype=np.float32)
+            self._matrix = (symbole, formen, masse, np.tile(GEWICHT, FORM * FORM))
+        symbole, formen, masse, gewicht = self._matrix
+        d = ((formen - m.form.ravel()) ** 2 * gewicht).mean(axis=1)
+        d += 1.5 * ((masse - np.array([m.hoehe, m.breite])) ** 2).sum(axis=1)
+        ergebnis: dict[str, float] = {}
+        for symbol in set(symbole.tolist()):
+            ergebnis[symbol] = float(d[symbole == symbol].min())
+        return ergebnis
+
+
+# Feldfarben, auf die Figurenbilder für die Vorlagen gesetzt werden (Chess.com grün, Lichess braun).
+VORLAGEN_FELDER = [(235, 236, 208), (115, 149, 82), (240, 217, 181), (181, 136, 99)]
+DATEINAMEN = {f"{farbe}{art}": (art.upper() if farbe == "w" else art) for farbe in "wb" for art in "kqrbnp"}
+
+
+def satz_aus_figurenbildern(name: str, bilder: dict[str, Image.Image], eingebaut: bool = True) -> Figurensatz:
+    """Vorlagen aus einzelnen Figurenbildern (mit transparentem Hintergrund), z. B. von Chess.com.
+
+    Jede Figur wird wie auf dem Brett auf helle und dunkle Felder in zwei Größen gesetzt und
+    genauso vermessen wie ein Feld aus einem Screenshot.
+    """
+    satz = Figurensatz(name, eingebaut)
+    for symbol, figur in bilder.items():
+        figur = figur.convert("RGBA")
+        for farbe in VORLAGEN_FELDER:
+            for groesse in (60, 104):
+                feld = Image.new("RGBA", (groesse, groesse), farbe + (255,))
+                feld.alpha_composite(figur.resize((groesse, groesse), Image.LANCZOS))
+                rand = groesse * 0.03
+                box = (rand, rand, groesse - rand, groesse - rand)
+                stueck = feld.convert("RGB").resize((N, N), Image.BILINEAR, box=box)
+                m = merkmal(np.asarray(stueck, dtype=np.float32) / 255)
+                if m is not None:
+                    satz.vorlagen.append((symbol, m))
+    return satz
+
+
+def _aus_zwischenspeicher(pfad: Path, name: str, neuestes_bild: float) -> Figurensatz | None:
+    try:
+        if not pfad.is_file() or pfad.stat().st_mtime < neuestes_bild:
+            return None
+        with np.load(pfad) as daten:
+            if int(daten["version"]) != MERKMAL_VERSION:
+                return None
+            satz = Figurensatz(name, True)
+            for symbol, form, (hoehe, breite) in zip(daten["symbole"], daten["formen"], daten["masse"]):
+                satz.vorlagen.append((str(symbol), Merkmal(form, float(hoehe), float(breite))))
+            return satz
+    except (OSError, KeyError, ValueError):
+        return None
+
+
+def satz_aus_ordner(ordner: Path, name: str) -> Figurensatz | None:
+    """Liest einen Ordner mit wp.png, wn.png, ... bk.png. None, wenn Bilder fehlen.
+
+    Die berechneten Vorlagen werden in vorlagen.npz im selben Ordner gespeichert,
+    damit der nächste Start schnell geht.
+    """
+    pfade = {symbol: ordner / f"{datei}.png" for datei, symbol in DATEINAMEN.items()}
+    if not all(p.is_file() for p in pfade.values()):
+        return None
+    zwischen = ordner / "vorlagen.npz"
+    satz = _aus_zwischenspeicher(zwischen, name, max(p.stat().st_mtime for p in pfade.values()))
+    if satz is not None:
+        return satz
+    try:
+        satz = satz_aus_figurenbildern(name, {symbol: Image.open(p) for symbol, p in pfade.items()})
+    except OSError:
+        return None
+    try:
+        np.savez_compressed(
+            zwischen,
+            version=MERKMAL_VERSION,
+            symbole=np.array([s for s, _ in satz.vorlagen]),
+            formen=np.stack([m.form for _, m in satz.vorlagen]).astype(np.float32),
+            masse=np.array([[m.hoehe, m.breite] for _, m in satz.vorlagen], dtype=np.float32),
+        )
+    except OSError:
+        pass  # dann eben beim nächsten Mal wieder berechnen
+    return satz
 
 
 def _ist_weiss_unten(merkmale: list[list[Merkmal | None]]) -> bool:
@@ -407,13 +522,19 @@ def _sicherer_name(name: str) -> str:
 
 
 def lade_figurensaetze() -> list[Figurensatz]:
-    """Eingebauter Standardsatz plus alle angelernten Sätze."""
+    """Eingebauter Lichess-Stil, heruntergeladene Stile (z. B. Chess.com) und angelernte Stile."""
     saetze = []
-    standard = Figurensatz("Standard", True)
+    standard = Figurensatz("Lichess (Standard)", True)
     for pfad in sorted(EINGEBAUT.glob("*.png")):
-        standard.vorlagen += lerne_aus_grundstellung(lade_bild(pfad.read_bytes()), "Standard", True).vorlagen
+        standard.vorlagen += lerne_aus_grundstellung(lade_bild(pfad.read_bytes()), standard.name, True).vorlagen
     if standard.vorlagen:
         saetze.append(standard)
+    if FIGUREN.is_dir():
+        for quelle in sorted(p for p in FIGUREN.iterdir() if p.is_dir()):
+            for ordner in sorted(p for p in quelle.iterdir() if p.is_dir()):
+                satz = satz_aus_ordner(ordner, f"{QUELLEN.get(quelle.name, quelle.name)} {ordner.name}")
+                if satz is not None:
+                    saetze.append(satz)
     if EIGENE.is_dir():
         for pfad in sorted(EIGENE.glob("*.png")):
             try:
@@ -479,14 +600,68 @@ class Erkennung:
 
 def _klassifiziere(m: Merkmal, satz: Figurensatz) -> tuple[str, float, float]:
     """(Symbol, Abstand, Abstand der zweitbesten anderen Figur)."""
-    beste: dict[str, float] = {}
-    for symbol, vorlage in satz.vorlagen:
-        d = abstand(m, vorlage)
-        if d < beste.get(symbol, 1e9):
-            beste[symbol] = d
-    reihenfolge = sorted(beste.items(), key=lambda t: t[1])
+    reihenfolge = sorted(satz.abstaende(m).items(), key=lambda t: t[1])
     zweit = reihenfolge[1][1] if len(reihenfolge) > 1 else 1e9
     return reihenfolge[0][0], reihenfolge[0][1], zweit
+
+
+def _reihe(r: int, gedreht: bool) -> int:
+    """Schach-Reihe (1–8) der Bildzeile r."""
+    return r + 1 if gedreht else 8 - r
+
+
+def regeln_anwenden(
+    abstaende: dict[tuple[int, int], dict[str, float]], gedreht: bool
+) -> tuple[dict[tuple[int, int], str], set[tuple[int, int]]]:
+    """Wählt für jedes besetzte Feld die Figur so, dass die Stellung nach den Schachregeln möglich ist.
+
+    Zuerst gewinnt die ähnlichste Vorlage. Verletzt das Ergebnis eine Regel, wird jeweils die
+    Änderung gewählt, die am wenigsten von der Bildähnlichkeit abweicht:
+    - jede Seite hat genau einen König,
+    - keine Bauern auf der ersten oder achten Reihe,
+    - höchstens 8 Bauern je Seite.
+    Rückgabe: Figuren je Feld und die Felder, die dafür geändert wurden.
+    """
+    wahl = {feld: min(d, key=d.get) for feld, d in abstaende.items()}
+    geaendert: set[tuple[int, int]] = set()
+
+    def ersetze(feld: tuple[int, int], verboten: str) -> None:
+        moeglich = {s: v for s, v in abstaende[feld].items() if s not in verboten}
+        wahl[feld] = min(moeglich, key=moeglich.get)
+        geaendert.add(feld)
+
+    def aufpreis(feld: tuple[int, int], symbol: str) -> float:
+        return abstaende[feld][symbol] - abstaende[feld][wahl[feld]]
+
+    for _ in range(4):
+        vorher = dict(wahl)
+        # Bauern auf der Grundreihe sind unmöglich.
+        for feld, symbol in list(wahl.items()):
+            if symbol in "Pp" and _reihe(feld[0], gedreht) in (1, 8):
+                ersetze(feld, "Pp")
+        for koenig in "Kk":
+            felder_mit = [f for f, s in wahl.items() if s == koenig]
+            if len(felder_mit) > 1:
+                # Der König-ähnlichste bleibt König, die anderen bekommen ihre nächstbeste Figur.
+                bleibt = min(felder_mit, key=lambda f: abstaende[f][koenig])
+                for f in felder_mit:
+                    if f != bleibt:
+                        ersetze(f, "Kk")
+            elif not felder_mit:
+                kandidaten = [f for f, s in wahl.items() if s not in "Kk"]
+                if kandidaten:
+                    f = min(kandidaten, key=lambda f: aufpreis(f, koenig))
+                    wahl[f] = koenig
+                    geaendert.add(f)
+        for bauer in "Pp":
+            felder_mit = [f for f, s in wahl.items() if s == bauer]
+            # Die am wenigsten bauernähnlichen zuerst umwandeln.
+            felder_mit.sort(key=lambda f: abstaende[f][bauer] - min(v for s, v in abstaende[f].items() if s != bauer))
+            while len(felder_mit) > 8:
+                ersetze(felder_mit.pop(), "Pp")
+        if wahl == vorher:
+            break
+    return wahl, geaendert
 
 
 def _feldname(r: int, c: int, gedreht: bool) -> str:
@@ -532,7 +707,8 @@ def erkenne(bild: Image.Image, saetze: list[Figurensatz]) -> Erkennung:
     if not saetze:
         raise ErkennungsFehler("Es ist kein Figurensatz vorhanden.")
     brett = finde_brett(bild)
-    merkmale = felder(bild, brett)
+    zweifelhaft: set[tuple[int, int]] = set()
+    merkmale = felder(bild, brett, zweifelhaft)
     besetzt = [(r, c, m) for r, zeile in enumerate(merkmale) for c, m in enumerate(zeile) if m is not None]
     if not besetzt:
         raise ErkennungsFehler("Auf dem Brett wurden keine Figuren erkannt.")
@@ -547,13 +723,19 @@ def erkenne(bild: Image.Image, saetze: list[Figurensatz]) -> Erkennung:
 
     symbole = {(r, c): e[0] for (r, c, _), e in zip(besetzt, ergebnisse)}
     gedreht = _ausrichtung(symbole)
+    abstaende = {(r, c): bester_satz.abstaende(m) for r, c, m in besetzt}
+    symbole, geaendert = regeln_anwenden(abstaende, gedreht)
+    if _ausrichtung(symbole) != gedreht:  # nach der Korrektur noch einmal prüfen
+        gedreht = not gedreht
+        symbole, geaendert = regeln_anwenden(abstaende, gedreht)
     unsicher = []
     figuren = {}
-    for (r, c, _), (symbol, d, zweit) in zip(besetzt, ergebnisse):
+    for (r, c, _), (_, d, zweit) in zip(besetzt, ergebnisse):
         name = _feldname(r, c, gedreht)
-        figuren[name] = symbol
-        if zweit < 1.35 * d or d > 0.06:
+        figuren[name] = symbole[(r, c)]
+        if (r, c) in geaendert or zweit < 1.35 * d or d > 0.06:
             unsicher.append(name)
+    unsicher += [_feldname(r, c, gedreht) for r, c in zweifelhaft]
 
     am_zug, grund = _am_zug(np.asarray(bild), brett, symbole)  # uint8 spart bei großen Bildern Speicher
     return Erkennung(

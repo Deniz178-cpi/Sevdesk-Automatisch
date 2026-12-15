@@ -3,8 +3,13 @@ chcp 65001 >nul
 cd /d "%~dp0"
 title Brillanz-Finder
 
-where py >nul 2>nul
-if errorlevel 1 (
+rem Python suchen: zuerst der Starter "py", sonst "python" (z. B. aus dem Microsoft Store)
+set "PYTHON="
+where py >nul 2>nul && set "PYTHON=py -3"
+if not defined PYTHON (
+  where python >nul 2>nul && python -c "import sys" >nul 2>nul && set "PYTHON=python"
+)
+if not defined PYTHON (
   echo Python fehlt. Bitte von https://www.python.org/downloads/ installieren und "Add python.exe to PATH" ankreuzen.
   pause
   exit /b 1
@@ -12,7 +17,7 @@ if errorlevel 1 (
 
 if not exist ".venv\Scripts\python.exe" (
   echo Erster Start: richte alles ein, das dauert einen Moment ...
-  py -3 -m venv .venv || goto fehler
+  %PYTHON% -m venv .venv || goto fehler
 )
 fc /b "requirements.txt" ".venv\installed-requirements.txt" >nul 2>nul
 if errorlevel 1 (

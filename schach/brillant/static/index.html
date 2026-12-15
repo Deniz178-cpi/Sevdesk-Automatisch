@@ -222,7 +222,7 @@
       </div>
       <details style="margin-top:10px">
         <summary class="klein">Figurenstile (Lichess, Chess.com, …)</summary>
-        <p class="klein">Eingebaut ist der Lichess-Standardstil. Für jede andere Seite oder jeden anderen Figurenstil einmal einen Screenshot der <b>Grundstellung</b> einfügen. Das Programm lernt den Stil dann automatisch.</p>
+        <p class="klein">Bekannt sind der Lichess-Standardstil und alle Figurenstile von Chess.com (werden beim ersten Start geladen). Für jeden anderen Stil einmal einen Screenshot der <b>Grundstellung</b> einfügen. Das Programm lernt ihn dann automatisch.</p>
         <div id="stil-liste"></div>
       </details>
     </div>
@@ -991,7 +991,7 @@ async function zeigeErkennung(r) {
     schliesseEditor();
     await neuePartie(r.fen);
     $("#screenshot-text").innerHTML = `<div class="ok">✓ Stellung erkannt</div>
-      <div class="klein">Am Zug: <b>${seite(r.am_zug)}</b> (${esc(r.am_zug_grund)})<br>Figurenstil: ${esc(r.figurensatz)}${r.gedreht ? " · Schwarz unten" : ""}</div>
+      <div class="klein">Am Zug: <b>${seite(r.am_zug)}</b> (${esc(r.am_zug_grund)})<br>Figurenstil: ${esc(r.figurensatz)}${r.gedreht ? " · Schwarz unten" : ""}<br>Rochade erlaubt: ${esc(r.rochade)} <span title="Aus einem Bild lässt sich nicht sehen, ob König oder Turm schon gezogen haben. Falls doch: Korrigieren und Haken entfernen.">ⓘ</span></div>
       ${punkte.length ? `<ul class="klein">${punkte.map((p) => `<li>${p}</li>`).join("")}</ul>` : ""}
       <div class="knoepfe"><button id="zug-wechseln">Am Zug: ${seite(r.am_zug === "w" ? "b" : "w")} statt ${seite(r.am_zug)}</button><button id="korrigieren">Korrigieren</button></div>`;
     $("#zug-wechseln").onclick = amZugWechseln;
@@ -1027,7 +1027,11 @@ async function amZugWechseln() {
 async function ladeStile() {
   try {
     const stile = await api("/api/figurensaetze");
-    $("#stil-liste").innerHTML = stile.map((s) => `<div class="stil"><span>${esc(s.name)}${s.eingebaut ? ' <span class="klein">(eingebaut)</span>' : ""}</span>${s.eingebaut ? "" : `<button data-loeschen="${esc(s.name)}">Löschen</button>`}</div>`).join("");
+    const eingebaut = stile.filter((s) => s.eingebaut).map((s) => s.name);
+    const chesscom = eingebaut.filter((n) => n.startsWith("Chess.com")).length;
+    const andere = eingebaut.filter((n) => !n.startsWith("Chess.com"));
+    const zeile = `<div class="stil"><span>${esc(andere.join(", "))}${chesscom ? ` und ${chesscom} Chess.com-Stile` : " <span class=\"klein\">(Chess.com-Stile fehlen: beim nächsten Start mit Internet werden sie geladen)</span>"}</span></div>`;
+    $("#stil-liste").innerHTML = zeile + stile.filter((s) => !s.eingebaut).map((s) => `<div class="stil"><span>${esc(s.name)} <span class="klein">(angelernt)</span></span><button data-loeschen="${esc(s.name)}">Löschen</button></div>`).join("");
     $("#stil-liste").querySelectorAll("[data-loeschen]").forEach((k) => (k.onclick = async () => {
       await api("/api/figurensatz/" + encodeURIComponent(k.dataset.loeschen), undefined, undefined, "DELETE").catch((e) => zeigeFehler(e.message));
       ladeStile();

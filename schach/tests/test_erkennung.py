@@ -2,6 +2,7 @@
 Zugliste, Koordinaten und Markierung des letzten Zuges, wie auf Schachseiten üblich."""
 
 import base64
+import shutil
 from pathlib import Path
 
 import chess
@@ -29,6 +30,7 @@ def als_data_url(name: str) -> str:
 def eigene_saetze(tmp_path, monkeypatch):
     """Angelernte Figurensätze in einem leeren Testordner statt in schach/daten."""
     monkeypatch.setattr(erkennung, "EIGENE", tmp_path / "figurensaetze")
+    monkeypatch.setattr(erkennung, "FIGUREN", tmp_path / "figuren")
     monkeypatch.setattr(server.zustand, "figurensaetze", None)
     return tmp_path / "figurensaetze"
 
@@ -120,9 +122,9 @@ def test_api_lernt_unbekannten_stil_automatisch(client, eigene_saetze):
     assert nachher["fen"].split()[0] == LASKER
 
     namen = [s["name"] for s in client.get("/api/figurensaetze").json()]
-    assert namen == ["Standard", "Stil 1"]
+    assert namen == ["Lichess (Standard)", "Stil 1"]
     assert client.delete("/api/figurensatz/Stil 1").status_code == 200
-    assert client.delete("/api/figurensatz/Standard").status_code == 404
+    assert client.delete("/api/figurensatz/Lichess (Standard)").status_code == 404
 
 
 def test_api_ohne_am_zug_ist_nicht_sicher(client, eigene_saetze):
@@ -135,3 +137,109 @@ def test_api_ohne_am_zug_ist_nicht_sicher(client, eigene_saetze):
 def test_api_kaputtes_bild(client):
     antwort = client.post("/api/erkennen", json={"bild": "data:image/png;base64,AAAA"})
     assert antwort.status_code == 400
+
+
+# ---------------------------------------------------------------- Schachregeln bei der Erkennung
+
+
+def abst(**werte: float) -> dict[str, float]:
+    """Abstände zu allen Figurenarten; nicht genannte sind weit weg."""
+    alle = {s: 1.0 for s in "KQRBNPkqrbnp"}
+    alle.update(werte)
+    return alle
+
+
+def test_regeln_nur_ein_koenig_je_seite():
+    abstaende = {
+        (7, 4): abst(K=0.01),
+        (7, 0): abst(K=0.03, R=0.04),  # sieht eher nach König aus, ist aber der Turm
+        (0, 4): abst(k=0.01),
+    }
+    wahl, geaendert = erkennung.regeln_anwenden(abstaende, gedreht=False)
+    assert wahl == {(7, 4): "K", (7, 0): "R", (0, 4): "k"}
+    assert geaendert == {(7, 0)}
+
+
+def test_regeln_fehlender_koenig_wird_ergaenzt():
+    abstaende = {(7, 4): abst(K=0.01), (0, 4): abst(q=0.02, k=0.03), (0, 3): abst(q=0.01)}
+    wahl, _ = erkennung.regeln_anwenden(abstaende, gedreht=False)
+    assert wahl[(0, 4)] == "k" and wahl[(0, 3)] == "q"
+
+
+def test_regeln_keine_bauern_auf_der_grundreihe():
+    # Bildzeile 7 ist bei Weiß unten die erste Reihe, bei gedrehtem Brett die achte.
+    for gedreht in (False, True):
+        abstaende = {(7, 0): abst(P=0.02, R=0.03), (7, 4): abst(K=0.01), (0, 4): abst(k=0.01)}
+        wahl, geaendert = erkennung.regeln_anwenden(abstaende, gedreht)
+        assert wahl[(7, 0)] == "R"
+        assert (7, 0) in geaendert
+
+
+def test_regeln_hoechstens_acht_bauern():
+    abstaende = {(6, c): abst(P=0.01) for c in range(8)}
+    abstaende[(5, 0)] = abst(P=0.02, B=0.025)
+    abstaende[(7, 4)] = abst(K=0.01)
+    abstaende[(0, 4)] = abst(k=0.01)
+    wahl, _ = erkennung.regeln_anwenden(abstaende, gedreht=False)
+    assert sum(s == "P" for s in wahl.values()) == 8
+    assert wahl[(5, 0)] == "B"
+
+
+# ---------------------------------------------------------------- Figurenstile aus Einzelbildern (z. B. Chess.com)
+
+
+def zeichne_brett(fen: str, figuren: Path, gedreht: bool = False, markiert: tuple[str, ...] = ()) -> Image.Image:
+    """Screenshot-ähnliches Bild: dunkle Seite, grünes Brett wie bei Chess.com, Figuren aus Einzelbildern."""
+    feld = 70
+    bild = Image.new("RGBA", (8 * feld + 300, 8 * feld + 120), (49, 46, 43, 255))
+    board = chess.Board(fen)
+    for zeile in range(8):
+        for spalte in range(8):
+            datei, reihe = (7 - spalte, zeile) if gedreht else (spalte, 7 - zeile)
+            quadrat = chess.square(datei, reihe)
+            farbe = (115, 149, 82) if (datei + reihe) % 2 == 0 else (235, 236, 208)
+            if chess.square_name(quadrat) in markiert:
+                farbe = tuple(int(f * 0.5 + g * 0.5) for f, g in zip(farbe, (255, 255, 51)))
+            x, y = 150 + spalte * feld, 60 + zeile * feld
+            bild.paste(farbe + (255,), (x, y, x + feld, y + feld))
+            figur = board.piece_at(quadrat)
+            if figur:
+                name = ("w" if figur.color else "b") + figur.symbol().lower()
+                stein = Image.open(figuren / f"{name}.png").convert("RGBA").resize((feld, feld), Image.LANCZOS)
+                bild.alpha_composite(stein, (x, y))
+    return bild.convert("RGB")
+
+
+@pytest.fixture
+def figurenordner(tmp_path):
+    ordner = tmp_path / "test" / "einzelbilder"
+    shutil.copytree(BILDER / "figuren", ordner)
+    return ordner
+
+
+def test_figurensatz_aus_einzelbildern(figurenordner):
+    satz = erkennung.satz_aus_ordner(figurenordner, "Test")
+    assert satz is not None and len(satz.vorlagen) >= 12 * 8 - 4
+    # Ohne Markierung des letzten Zuges
+    e = erkennung.erkenne(zeichne_brett(LASKER + " w KQ - 0 1", figurenordner), [satz])
+    assert e.fen().split()[0] == LASKER
+    assert not e.unsicher
+    # Gedreht und mit markiertem letzten Zug (Schwarz hat De7 gezogen)
+    e = erkennung.erkenne(zeichne_brett(LASKER + " w KQ - 0 1", figurenordner, True, ("d8", "e7")), [satz])
+    assert e.gedreht and e.am_zug == "w"
+    assert e.fen().split()[0] == LASKER
+
+
+def test_vorlagen_werden_zwischengespeichert(figurenordner):
+    erster = erkennung.satz_aus_ordner(figurenordner, "Test")
+    assert (figurenordner / "vorlagen.npz").is_file()
+    zweiter = erkennung.satz_aus_ordner(figurenordner, "Test")
+    assert len(zweiter.vorlagen) == len(erster.vorlagen)
+    assert zweiter.vorlagen[0][0] == erster.vorlagen[0][0]
+
+
+def test_heruntergeladene_stile_werden_geladen(eigene_saetze, figurenordner):
+    ziel = erkennung.FIGUREN / "chesscom" / "neo"
+    shutil.copytree(figurenordner, ziel)
+    namen = [s.name for s in erkennung.lade_figurensaetze()]
+    assert namen == ["Lichess (Standard)", "Chess.com neo"]

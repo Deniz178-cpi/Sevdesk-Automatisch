@@ -8,7 +8,7 @@ import webbrowser
 
 import uvicorn
 
-from brillant import stockfish
+from brillant import figurenstile, stockfish
 
 PORT = int(os.environ.get("PORT", "8765"))
 
@@ -29,6 +29,8 @@ def main() -> int:
         print("und lege die Datei in den Ordner „engine“ (oder setze STOCKFISH_PATH).")
         return 1
     os.environ["STOCKFISH_PATH"] = pfad
+    # Figurenbilder von Chess.com für die Screenshot-Erkennung (nur beim ersten Start nötig).
+    figurenstile.lade_chesscom()
 
     url = f"http://127.0.0.1:{PORT}/"
     if port_belegt(PORT):
